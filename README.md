@@ -17,7 +17,7 @@ Banana Zombie Dash is a 2D endless-runner game built with Godot. The player avoi
 - **Game client:** Godot 4.7 and GDScript.
 - **Backend:** ASP.NET Core Web API on .NET 10.
 - **Authentication:** Firebase Authentication REST API.
-- **Database:** SQLite using Microsoft.Data.Sqlite.
+- **Database:** SQLite using Microsoft.Data.Sqlite.Core and SQLitePCLRaw.bundle_e_sqlite3 3.0.5.
 - **External puzzle service:** Banana API.
 
 ## Requirements
@@ -124,7 +124,7 @@ This configuration is intended for local development. The current game client us
 
 Firebase handles account password authentication. The backend stores a hash of its generated session token in SQLite. The Godot client stores its session token in its local Godot user-data configuration; use a protected platform credential store for a production release.
 
-Never commit Firebase configuration secrets, real user data, session tokens or a populated local database.
+Never commit Firebase configuration secrets, real user data, session tokens or a populated local database.\n\nThe backend selects its SQLite native bundle explicitly. It uses Microsoft.Data.Sqlite.Core with SQLitePCLRaw.bundle_e_sqlite3 3.0.5 rather than the default legacy bundle that brought in SQLitePCLRaw.lib.e_sqlite3 2.1.11. That older native package appears in the project's previous generated build output and is listed by the GitHub Advisory Database as affected by CVE-2025-6965. After restoring packages, verify the resolved dependency graph with `dotnet list package --vulnerable --include-transitive` and run a clean build.
 
 ## External service and package references
 
