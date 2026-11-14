@@ -1,0 +1,29 @@
+# Godot generated editor/import cache
+.godot/
+.import/
+
+# .NET build output
+**/bin/
+**/obj/
+
+# Local environment files (keep the safe template)
+.env
+.env.*
+!.env.example
+
+# Local SQLite data and journal files
+**/data/*.db
+**/data/*.db-*
+**/data/*.sqlite
+**/data/*.sqlite3
+
+# IDE and editor files
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+
+# Operating system files
+.DS_Store
+Thumbs.db
