@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "backend" / "BananaDash.Api" / "BananaDash.Api.csproj"
+API_DLL = PROJECT.parent / "bin" / "Release" / "net10.0" / "BananaDash.Api.dll"
 
 
 def free_port() -> int:
@@ -149,7 +150,9 @@ def wait_for_api(process: subprocess.Popen, base: str, log_path: Path) -> None:
             raise RuntimeError(f"API process exited early. Log:\n{log_path.read_text(errors='replace')}")
         try:
             status, data = api_request(base, "/health")
-            if status == 200 and data.get("status") == "ok" and data.get("firebaseConfigured"):
+            if (status == 200 and data.get("status") == "ok"
+                    and data.get("service") == "Banana Zombie Dash API"
+                    and data.get("firebaseConfigured") is True):
                 return
         except (OSError, TimeoutError, urllib.error.URLError):
             pass
@@ -157,8 +160,14 @@ def wait_for_api(process: subprocess.Popen, base: str, log_path: Path) -> None:
     raise TimeoutError(f"API did not become healthy. Log:\n{log_path.read_text(errors='replace')}")
 
 
-def start_api(base: str, firebase_base: str, db_path: Path,
-              log_path: Path) -> subprocess.Popen:
+def start_api(firebase_base: str, db_path: Path,
+              log_path: Path) -> tuple[subprocess.Popen, str]:
+    if not API_DLL.is_file():
+        raise FileNotFoundError(
+            f"Built API assembly not found at {API_DLL}. "
+            "Build BananaDash.Api in Release configuration before running this test."
+        )
+
     env = os.environ.copy()
     env.update({
         "ASPNETCORE_ENVIRONMENT": "Development",
@@ -167,32 +176,67 @@ def start_api(base: str, firebase_base: str, db_path: Path,
         "DB_PATH": str(db_path),
         "ADMIN_EMAILS": "admin@example.test",
     })
-    # Popen duplicates the output handle for the child, so the parent can close
-    # its copy immediately instead of leaking one handle per API restart.
-    with log_path.open("a", encoding="utf-8") as log:
-        process = subprocess.Popen(
-            ["dotnet", "run", "--no-build", "--configuration", "Release",
-             "--project", str(PROJECT), "--urls", base],
-            cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
-        )
 
-    try:
-        wait_for_api(process, base, log_path)
-    except BaseException:
-        # A failed readiness check must not leave a background API process alive.
-        stop_api(process)
-        raise
-    return process
+    # Launch the built API assembly directly. Using "dotnet run" starts a CLI
+    # wrapper plus the API child process, so terminating only the wrapper can
+    # leave the actual HTTP server running between test phases.
+    port_markers = (
+        "address already in use",
+        "eaddrinuse",
+        "only one usage of each socket address",
+    )
+    max_port_attempts = 5
+    for attempt in range(1, max_port_attempts + 1):
+        base = f"http://127.0.0.1:{free_port()}"
+        # Popen duplicates this handle for the child; close the parent's copy
+        # immediately so restarts do not leak file handles.
+        with log_path.open("a", encoding="utf-8") as log:
+            process = subprocess.Popen(
+                ["dotnet", str(API_DLL), "--urls", base],
+                cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+            )
+
+        try:
+            wait_for_api(process, base, log_path)
+        except BaseException:
+            stop_api(process)
+            log_text = log_path.read_text(errors="replace").lower()
+            address_collision = (
+                process.returncode is not None
+                and any(marker in log_text for marker in port_markers)
+            )
+            if address_collision and attempt < max_port_attempts:
+                print(
+                    f"WARN  API port was claimed during startup; retrying "
+                    f"with another port ({attempt}/{max_port_attempts - 1}).",
+                    flush=True,
+                )
+                continue
+            raise
+        return process, base
+
+    raise RuntimeError("Could not start the API after repeated local-port collisions.")
 
 
 def stop_api(process: subprocess.Popen) -> None:
-    if process.poll() is None:
+    # Handle the race where the process exits between poll() and terminate().
+    if process.poll() is not None:
+        process.wait()
+        return
+
+    try:
         process.terminate()
+    except ProcessLookupError:
+        pass
+
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
         try:
-            process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
             process.kill()
-            process.wait(timeout=5)
+        except ProcessLookupError:
+            pass
+        process.wait(timeout=5)
 
 
 def require(expected: int, actual: int, label: str, data: dict | None = None) -> dict:
@@ -222,124 +266,148 @@ def register_and_verify(base: str, username: str, email: str, password: str) -> 
 
 
 def main() -> int:
-    if not PROJECT.exists():
+    if not PROJECT.is_file():
         raise FileNotFoundError(PROJECT)
-    # Let the OS reserve the fake Firebase port first. Choosing both ports
-    # before either server binds leaves a small chance that they collide.
+    if not API_DLL.is_file():
+        raise FileNotFoundError(
+            f"Built API assembly not found at {API_DLL}. "
+            "Run dotnet build backend/BananaDash.Api/BananaDash.Api.csproj --configuration Release first."
+        )
+
+    # Bind the fake Firebase server to an OS-selected port before reserving the
+    # API port, so the two local services cannot receive the same port.
     firebase = ThreadingHTTPServer(("127.0.0.1", 0), FakeFirebaseHandler)
     firebase_port = int(firebase.server_address[1])
-    api_port = free_port()
-    api_base = f"http://127.0.0.1:{api_port}"
     firebase_base = f"http://127.0.0.1:{firebase_port}/v1"
     firebase.users = {}  # type: ignore[attr-defined]
     firebase.tokens = {}  # type: ignore[attr-defined]
     firebase.requests = []  # type: ignore[attr-defined]
-    firebase_thread = threading.Thread(target=firebase.serve_forever, daemon=True)
-    firebase_thread.start()
 
-    with tempfile.TemporaryDirectory(prefix="banana-dash-tests-") as temp:
-        temp_path = Path(temp)
-        db_path = temp_path / "banana_dash_test.db"
-        log_path = temp_path / "api.log"
-        api = None
-        try:
-            api = start_api(api_base, firebase_base, db_path, log_path)
-            status, health = api_request(api_base, "/health")
-            require(200, status, "API health check", health)
-
-            status, invalid = api_request(api_base, "/api/auth/register", "POST", {
-                "username": "x", "email": "not-an-email", "password": "short",
-            })
-            require(400, status, "registration input validation", invalid)
-
+    firebase_thread = threading.Thread(
+        target=firebase.serve_forever,
+        kwargs={"poll_interval": 0.1},
+        daemon=True,
+    )
+    firebase_started = False
+    try:
+        firebase_thread.start()
+        firebase_started = True
+        with tempfile.TemporaryDirectory(prefix="banana-dash-tests-") as temp:
+            temp_path = Path(temp)
+            db_path = temp_path / "banana_dash_test.db"
+            log_path = temp_path / "api.log"
+            api = None
             try:
-                player_token, player = register_and_verify(
-                    api_base, "testplayer", "player@example.test", "TestPass123!"
-                )
-            except Exception as error:
-                raise RuntimeError(f"{error}; fake Firebase request trace={firebase.requests}") from error
-            if player.get("role") != "player":
-                raise AssertionError(f"New standard account should have player role: {player}")
-            print("PASS  new account receives standard player role")
+                api, api_base = start_api(firebase_base, db_path, log_path)
+                status, health = api_request(api_base, "/health")
+                require(200, status, "API health check", health)
 
-            status, me = api_request(api_base, "/api/me", token=player_token)
-            require(200, status, "session accepted by /api/me", me)
-            if me.get("user", {}).get("username") != "testplayer":
-                raise AssertionError(f"Session resolved to the wrong player: {me}")
+                status, invalid = api_request(api_base, "/api/auth/register", "POST", {
+                    "username": "x", "email": "not-an-email", "password": "short",
+                })
+                require(400, status, "registration input validation", invalid)
 
-            status, wrong_login = api_request(api_base, "/api/auth/login", "POST", {
-                "identifier": "player@example.test", "password": "WrongPassword!",
-            })
-            require(401, status, "incorrect password rejected", wrong_login)
+                try:
+                    player_token, player = register_and_verify(
+                        api_base, "testplayer", "player@example.test", "TestPass123!"
+                    )
+                except Exception as error:
+                    raise RuntimeError(f"{error}; fake Firebase request trace={firebase.requests}") from error
+                if player.get("role") != "player":
+                    raise AssertionError(f"New standard account should have player role: {player}")
+                print("PASS  new account receives standard player role")
 
-            status, score = api_request(api_base, "/api/scores", "POST", {
-                "score": 1200, "phase": 2, "puzzlesSolved": 3,
-            }, player_token)
-            require(200, status, "authenticated score submission", score)
-            if score.get("best") != 1200 or score.get("rank") != 1:
-                raise AssertionError(f"Score was not persisted as the best run: {score}")
+                status, me = api_request(api_base, "/api/me", token=player_token)
+                require(200, status, "session accepted by /api/me", me)
+                if me.get("user", {}).get("username") != "testplayer":
+                    raise AssertionError(f"Session resolved to the wrong player: {me}")
 
-            status, board = api_request(api_base, "/api/leaderboard?limit=20")
-            require(200, status, "leaderboard endpoint", board)
-            players = board.get("players", [])
-            if not any(p.get("username") == "testplayer" and p.get("bestScore") == 1200 for p in players):
-                raise AssertionError(f"Leaderboard did not contain the submitted score: {board}")
-            print("PASS  leaderboard reflects submitted score")
+                status, wrong_login = api_request(api_base, "/api/auth/login", "POST", {
+                    "identifier": "player@example.test", "password": "WrongPassword!",
+                })
+                require(401, status, "incorrect password rejected", wrong_login)
 
-            status, duplicate = api_request(api_base, "/api/auth/register", "POST", {
-                "username": "testplayer", "email": "player@example.test", "password": "TestPass123!",
-            })
-            require(409, status, "duplicate registration rejected", duplicate)
+                status, score = api_request(api_base, "/api/scores", "POST", {
+                    "score": 1200, "phase": 2, "puzzlesSolved": 3,
+                }, player_token)
+                require(200, status, "authenticated score submission", score)
+                if score.get("best") != 1200 or score.get("rank") != 1:
+                    raise AssertionError(f"Score was not persisted as the best run: {score}")
 
-            status, no_auth = api_request(api_base, "/api/admin/users")
-            require(401, status, "admin endpoint rejects missing session", no_auth)
-            status, forbidden = api_request(api_base, "/api/admin/users", token=player_token)
-            require(403, status, "admin endpoint rejects standard player", forbidden)
+                status, board = api_request(api_base, "/api/leaderboard?limit=20")
+                require(200, status, "leaderboard endpoint", board)
+                players = board.get("players", [])
+                if not any(p.get("username") == "testplayer" and p.get("bestScore") == 1200 for p in players):
+                    raise AssertionError(f"Leaderboard did not contain the submitted score: {board}")
+                print("PASS  leaderboard reflects submitted score")
 
-            try:
-                admin_token, admin = register_and_verify(
-                    api_base, "testadmin", "admin@example.test", "AdminPass123!"
-                )
-            except Exception as error:
-                raise RuntimeError(f"{error}; fake Firebase request trace={firebase.requests}") from error
-            if admin.get("role") != "admin":
-                raise AssertionError(f"Configured admin email was not assigned admin role: {admin}")
-            print("PASS  server allowlist assigns admin role")
-            status, admin_users = api_request(api_base, "/api/admin/users?limit=20", token=admin_token)
-            require(200, status, "admin can read protected player list", admin_users)
-            status, admin_runs = api_request(api_base, "/api/admin/runs?limit=20", token=admin_token)
-            require(200, status, "admin can read protected run history", admin_runs)
+                status, duplicate = api_request(api_base, "/api/auth/register", "POST", {
+                    "username": "testplayer", "email": "player@example.test", "password": "TestPass123!",
+                })
+                require(409, status, "duplicate registration rejected", duplicate)
 
-            # Restart API with the same SQLite file and prove that sessions and scores survive.
-            stop_api(api)
-            api = start_api(api_base, firebase_base, db_path, log_path)
-            status, restored = api_request(api_base, "/api/me", token=player_token)
-            require(200, status, "session survives API restart", restored)
-            status, board_after_restart = api_request(api_base, "/api/leaderboard?limit=20")
-            require(200, status, "leaderboard survives API restart", board_after_restart)
-            if not any(p.get("username") == "testplayer" and p.get("bestScore") == 1200
-                       for p in board_after_restart.get("players", [])):
-                raise AssertionError(f"SQLite leaderboard data was lost after restart: {board_after_restart}")
-            print("PASS  SQLite player and score data persists across restart")
+                status, no_auth = api_request(api_base, "/api/admin/users")
+                require(401, status, "admin endpoint rejects missing session", no_auth)
+                status, forbidden = api_request(api_base, "/api/admin/users", token=player_token)
+                require(403, status, "admin endpoint rejects standard player", forbidden)
 
-            status, logout = api_request(api_base, "/api/auth/logout", "POST", {}, player_token)
-            require(200, status, "logout endpoint", logout)
-            status, after_logout = api_request(api_base, "/api/me", token=player_token)
-            require(401, status, "logged-out session is rejected", after_logout)
-            status, score_after_logout = api_request(api_base, "/api/scores", "POST", {
-                "score": 1500, "phase": 3, "puzzlesSolved": 4,
-            }, player_token)
-            require(401, status, "logged-out player cannot submit scores", score_after_logout)
+                try:
+                    admin_token, admin = register_and_verify(
+                        api_base, "testadmin", "admin@example.test", "AdminPass123!"
+                    )
+                except Exception as error:
+                    raise RuntimeError(f"{error}; fake Firebase request trace={firebase.requests}") from error
+                if admin.get("role") != "admin":
+                    raise AssertionError(f"Configured admin email was not assigned admin role: {admin}")
+                print("PASS  server allowlist assigns admin role")
+                status, admin_users = api_request(api_base, "/api/admin/users?limit=20", token=admin_token)
+                require(200, status, "admin can read protected player list", admin_users)
+                status, admin_runs = api_request(api_base, "/api/admin/runs?limit=20", token=admin_token)
+                require(200, status, "admin can read protected run history", admin_runs)
 
-            print("\nRESULT: All isolated API integration checks passed.", flush=True)
-            print("NOTE: Firebase was simulated locally; no real Firebase account was created.", flush=True)
-            return 0
-        finally:
-            if api is not None:
+                # Restart API with the same SQLite file and prove that sessions and scores survive.
                 stop_api(api)
-            firebase.shutdown()
-            firebase.server_close()
-            firebase_thread.join(timeout=3)
+                api = None
+                api, api_base = start_api(firebase_base, db_path, log_path)
+                status, restored = api_request(api_base, "/api/me", token=player_token)
+                require(200, status, "session survives API restart", restored)
+                status, board_after_restart = api_request(api_base, "/api/leaderboard?limit=20")
+                require(200, status, "leaderboard survives API restart", board_after_restart)
+                if not any(p.get("username") == "testplayer" and p.get("bestScore") == 1200
+                           for p in board_after_restart.get("players", [])):
+                    raise AssertionError(f"SQLite leaderboard data was lost after restart: {board_after_restart}")
+                print("PASS  SQLite player and score data persists across restart")
+
+                status, logout = api_request(api_base, "/api/auth/logout", "POST", {}, player_token)
+                require(200, status, "logout endpoint", logout)
+                status, after_logout = api_request(api_base, "/api/me", token=player_token)
+                require(401, status, "logged-out session is rejected", after_logout)
+                status, score_after_logout = api_request(api_base, "/api/scores", "POST", {
+                    "score": 1500, "phase": 3, "puzzlesSolved": 4,
+                }, player_token)
+                require(401, status, "logged-out player cannot submit scores", score_after_logout)
+
+                print("\nRESULT: All isolated API integration checks passed.", flush=True)
+                print("NOTE: Firebase was simulated locally; no real Firebase account was created.", flush=True)
+                return 0
+            finally:
+                if api is not None:
+                    stop_api(api)
+
+    finally:
+        # Cleanup is deliberately nested: even if stopping the API raises, the
+        # fake Firebase listener is still shut down and its socket is closed.
+        try:
+            if firebase_started:
+                firebase.shutdown()
+        finally:
+            try:
+                firebase.server_close()
+            finally:
+                if firebase_started:
+                    firebase_thread.join(timeout=3)
+                    if firebase_thread.is_alive():
+                        raise RuntimeError("Fake Firebase server thread did not stop cleanly.")
 
 
 if __name__ == "__main__":
