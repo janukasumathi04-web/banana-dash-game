@@ -1,0 +1,36 @@
+name: Backend and Web build
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - feature/free-hosting-only
+  pull_request:
+    branches:
+      - main
+      - develop
+
+jobs:
+  build-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore API
+        run: dotnet restore backend/BananaDash.Api/BananaDash.Api.csproj
+      - name: Build API
+        run: dotnet build backend/BananaDash.Api/BananaDash.Api.csproj --configuration Release --no-restore
+
+  export-godot-web:
+    runs-on: ubuntu-latest
+    env:
+      GAME_API_BASE_URL: https://api.example.invalid
+    steps:
+      - uses: actions/checkout@v4
+      - name: Export Godot Web project
+        run: bash deploy/export_web.sh
+      - name: Verify Web export
+        run: test -s web/index.html

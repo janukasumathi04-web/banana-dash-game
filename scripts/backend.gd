@@ -1,14 +1,28 @@
 class_name BackendClient
 extends Node
-## HTTP client for the C# authentication and leaderboard API.
-## Set BASE_URL to your deployed HTTPS API before publishing the game.
+## HTTP client for the C# authentication, player and admin APIs.
+## Godot sends JSON over HTTP(S); the API owns authorization and database access.
+## Reference: https://docs.godotengine.org/en/4.7/classes/class_httprequest.html
+## AI assistance: OpenAI ChatGPT helped review API configuration and request helper structure.
 
-const BASE_URL := "http://127.0.0.1:5080"
+const DEFAULT_BASE_URL := "http://127.0.0.1:5080"
+const API_CONFIG_PATH := "res://config/api_config.cfg"
 const SESSION_PATH := "user://banana_dash_session.cfg"
+var base_url := DEFAULT_BASE_URL
+
+
+func _ready() -> void:
+	# Production builds generate this config with the public HTTPS API URL.
+	# Local development falls back to the local ASP.NET Core server.
+	var config := ConfigFile.new()
+	if config.load(API_CONFIG_PATH) == OK:
+		var configured := str(config.get_value("api", "base_url", DEFAULT_BASE_URL)).strip_edges()
+		if configured.begins_with("https://") or configured.begins_with("http://127.0.0.1") or configured.begins_with("http://localhost"):
+			base_url = configured
 
 
 func _api_url(path: String) -> String:
-	return BASE_URL.trim_suffix("/") + path
+	return base_url.trim_suffix("/") + path
 
 
 func _request(path: String, method: int, payload: Dictionary = {}, token: String = "") -> Dictionary:
@@ -105,3 +119,11 @@ func clear_session() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("auth", "token", "")
 	cfg.save(SESSION_PATH)
+
+
+func admin_users(limit: int = 50) -> Dictionary:
+	return await _request("/api/admin/users?limit=%d" % clampi(limit, 1, 100), HTTPClient.METHOD_GET, {}, saved_token())
+
+
+func admin_runs(limit: int = 50) -> Dictionary:
+	return await _request("/api/admin/runs?limit=%d" % clampi(limit, 1, 100), HTTPClient.METHOD_GET, {}, saved_token())
