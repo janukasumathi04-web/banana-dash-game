@@ -27,3 +27,8 @@
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Generated Godot editor and browser export files
+.godot/
+web/
+config/api_config.cfg
