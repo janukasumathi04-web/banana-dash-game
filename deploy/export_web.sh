@@ -7,9 +7,14 @@ TMP="$(mktemp -d)"
 cleanup() { rm -f "$ROOT/config/api_config.cfg"; rm -rf "$TMP"; }
 trap cleanup EXIT
 mkdir -p "$ROOT/config" "$ROOT/web"
+API_ORIGIN="${GAME_API_BASE_URL:-https://banana-zombie-dash.pages.dev}"
+case "$API_ORIGIN" in
+  https://*) ;;
+  *) echo "GAME_API_BASE_URL must start with https://" >&2; exit 1 ;;
+esac
 cat > "$ROOT/config/api_config.cfg" <<EOF
 [api]
-base_url="https://banana-zombie-dash.pages.dev"
+base_url="${API_ORIGIN%/}"
 EOF
 BASE="https://github.com/godotengine/godot/releases/download/\${RELEASE}"
 curl --fail --location --silent --show-error "$BASE/Godot_v\${VERSION}-stable_linux.x86_64.zip" -o "$TMP/godot.zip"
