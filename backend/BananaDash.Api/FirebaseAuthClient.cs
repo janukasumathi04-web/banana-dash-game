@@ -11,7 +11,9 @@ namespace BananaDash.Api;
 /// </summary>
 internal sealed class FirebaseAuthClient(HttpClient http, IConfiguration configuration, ILogger<FirebaseAuthClient> logger)
 {
-    private const string IdentityToolkitBase = "https://identitytoolkit.googleapis.com/v1";
+    // Override only in automated tests; production defaults to the official Firebase endpoint.
+    private string IdentityToolkitBase =>
+        (configuration["FIREBASE_AUTH_BASE_URL"] ?? "https://identitytoolkit.googleapis.com/v1").TrimEnd('/');
     private string? ApiKey => configuration["FIREBASE_API_KEY"];
     public bool IsConfigured => !string.IsNullOrWhiteSpace(ApiKey) && !ApiKey.Contains("your_firebase", StringComparison.OrdinalIgnoreCase);
 
