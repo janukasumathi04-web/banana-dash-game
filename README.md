@@ -1,135 +1,84 @@
 # Banana Zombie Dash
 
-Banana Zombie Dash is a 2D endless-runner game built with Godot. The player avoids zombies, answers timed banana puzzles and tries to achieve a high score. A separate ASP.NET Core API manages player accounts, sessions and leaderboard data.
+Banana Zombie Dash is the original 2D Godot endless-runner game. The player jumps over zombies, answers timed banana puzzles and tries to reach a high score.
 
 ## Features
 
-- Player registration and login.
-- Firebase email/password authentication and email verification.
-- Three gameplay difficulty phases, with an increasing challenge.
-- Keyboard-controlled jumping and timed banana-puzzle challenges.
-- External Banana API puzzle retrieval, with an offline arithmetic-puzzle fallback.
-- Score submission, personal bests and a leaderboard.
-- SQLite persistence for player profiles, sessions and game runs.
+- Player registration/login and Firebase email verification.
+- Three gameplay difficulty phases with increasing speed and shorter puzzle timers.
+- Keyboard and mouse/touch-friendly jump controls.
+- Banana API puzzles with an offline arithmetic-puzzle fallback.
+- Saved player sessions, score submissions and leaderboard.
 
 ## Technology
 
-- **Game client:** Godot 4.7 and GDScript.
-- **Backend:** ASP.NET Core Web API on .NET 10.
-- **Authentication:** Firebase Authentication REST API.
-- **Database:** SQLite using Microsoft.Data.Sqlite.Core and SQLitePCLRaw.bundle_e_sqlite3 3.0.5.
-- **External puzzle service:** Banana API.
+- **Game client:** Godot 4.7.2 Standard, GDScript.
+- **Authentication:** Firebase Authentication (Email/Password).
+- **Hosted API:** Cloudflare Pages Functions.
+- **Hosted database:** Cloudflare D1 (SQLite).
+- **Hosting:** Cloudflare Pages + Pages Functions + D1 (free-tier setup).
 
-## Requirements
+The original game UI and sprite drawing have been retained. No new image assets, animation libraries, shaders or heavy UI frameworks are required for the hosted setup.
 
-Install the following before running the project:
+## Local development
 
-1. Godot 4.7 (or a compatible Godot release that can open this project).
-2. .NET 10 SDK.
-3. A Firebase project with Email/Password sign-in enabled.
+Requirements: Godot 4.7 (compatible with the project) and .NET 10 SDK.
 
-The game client is configured to call the backend at `http://127.0.0.1:5080` for local development.
+1. Configure the local Firebase API key in backend/BananaDash.Api/.env using .env.example.
+2. Run the local ASP.NET Core API using backend/BananaDash.Api/run_backend.bat (Windows) or run_backend.sh (macOS/Linux).
+3. Open project.godot in Godot and run the project.
 
-## Configuration
+Without res://config/api_config.cfg, the Godot client uses http://127.0.0.1:5080 for the local backend.
 
-The backend reads its Firebase Web API key from the `FIREBASE_API_KEY` environment variable.
+## Cloudflare hosting
 
-1. Open `backend/BananaDash.Api/`.
-2. Copy `.env.example` to a file named `.env`.
-3. Replace `your_firebase_web_api_key` with the Web API key from your Firebase project's settings.
-4. Keep `.env` local. It is ignored by Git and must not be committed.
+The same-origin API runs as Pages Functions. It uses D1 for the users, pending_registrations, sessions and runs tables. Firebase continues to own password authentication and email verification.
 
-The supplied launch scripts create `.env` from `.env.example` when the local file does not exist. They stop with an error until the Firebase key is configured.
+### Pages build settings
 
-Optional settings:
+- Git repository: janukasumathi04-web/banana-dash-game
+- Production branch for the initial setup: feature/cloudflare-hosting-only
+- Build command: bash deploy/export_web.sh
+- Build output directory: web
+- Build environment variable: GAME_API_BASE_URL=https://banana-zombie-dash.pages.dev (change it if your Pages project receives a different pages.dev hostname)
 
-- `ASPNETCORE_URLS`: backend listening URL. The shell launcher uses this value; the Windows launcher starts the backend on port 5080.
-- `DB_PATH`: absolute path for the SQLite database. When omitted, the database is created at `backend/BananaDash.Api/data/banana_dash.db`.
+The script downloads Godot 4.7.2 Standard and the official Web export templates, performs a headless Web export and creates a temporary API URL config. That generated config is removed after the build and is ignored by Git.
 
-## Run the project
+### D1 binding
 
-### Windows
+The root wrangler.toml binds the existing D1 database named banana-zombie-dash as DB. Its schema is in migrations/0001_initial.sql.
 
-1. Configure `backend/BananaDash.Api/.env` as described above.
-2. Run `backend/BananaDash.Api/run_backend.bat`.
-3. Open the repository's `project.godot` file in Godot.
-4. Run the project.
+### Required Firebase secret
 
-### macOS / Linux
+In Cloudflare Pages > Settings > Variables and Secrets, add FIREBASE_API_KEY as a secret in both Production and Preview environments. Use the Web API key from Firebase Console > Project settings > General for project banana-zombie-dash. Do not commit this key to Git or put it in this README.
 
-1. Configure `backend/BananaDash.Api/.env` as described above.
-2. Open a terminal in `backend/BananaDash.Api/`.
-3. Make the launcher executable if necessary: `chmod +x run_backend.sh`.
-4. Run `./run_backend.sh`.
-5. Open the repository's `project.godot` file in Godot and run the project.
-
-The backend health endpoint is available at `http://127.0.0.1:5080/health` while the local backend is running.
-
-## Main backend endpoints
+### API endpoints
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| GET | `/health` | Backend health and Firebase configuration status |
-| POST | `/api/auth/register` | Start player registration |
-| POST | `/api/auth/resend-verification` | Resend Firebase email verification |
-| POST | `/api/auth/verify-email` | Confirm email verification |
-| POST | `/api/auth/login` | Log in a player |
-| POST | `/api/auth/logout` | End the current session |
-| GET | `/api/me` | Retrieve the authenticated player's details |
-| GET | `/api/leaderboard` | Retrieve leaderboard entries |
-| POST | `/api/scores` | Submit a completed run's score |
+| GET | /api/health | API, Firebase and D1 health |
+| POST | /api/auth/register | Start registration and send Firebase verification |
+| POST | /api/auth/resend-verification | Resend Firebase verification email |
+| POST | /api/auth/verify-email | Complete registration after email verification |
+| POST | /api/auth/login | Log in and create a saved session |
+| POST | /api/auth/logout | End the session |
+| GET | /api/me | Retrieve the signed-in player |
+| GET | /api/leaderboard | Retrieve leaderboard entries |
+| POST | /api/scores | Submit a completed run |
 
-The game client sends JSON requests to the API. Protected requests include the session token in the HTTP `Authorization: Bearer` header.
+Protected requests include a session token in the Authorization: Bearer header. Session tokens are random, and only their SHA-256 hashes are stored in D1.
 
-## Project structure
+## Important account/data note
 
-```text
-banana-dash-game/
-├── project.godot
-├── main.tscn
-├── scripts/
-│   ├── main.gd
-│   ├── game_view.gd
-│   ├── puzzle_view.gd
-│   ├── banana_api.gd
-│   ├── backend.gd
-│   ├── validation.gd
-│   └── ui.gd
-└── backend/
-    └── BananaDash.Api/
-        ├── BananaDash.Api.csproj
-        ├── Program.cs
-        ├── Database.cs
-        ├── FirebaseAuthClient.cs
-        ├── Security.cs
-        ├── Models.cs
-        ├── run_backend.bat
-        └── run_backend.sh
-```
+The new hosted D1 database starts empty. It does not include player rows from the local SQLite database on your laptop. Existing Firebase accounts can register again in the hosted game using the same verified email/password and a username; the hosted API can sign in to that existing Firebase identity and create a new player row. Historical local scores are not migrated automatically.
 
-The SQLite database is created locally when the backend starts. Build output, local databases and environment files are excluded from version control.
+## Free-tier limits
 
-## Version control workflow
+Cloudflare Free currently includes 100,000 Workers requests/day and D1 limits of 5 million rows read/day, 100,000 rows written/day and 5 GB total storage across the account. Static Pages assets are served without Workers request charges. Limits are shared across eligible projects in the same account; exceeding a daily D1 limit stops D1 queries until reset.
 
-- `main` contains the stable project version.
-- `develop` is the integration branch.
-- Create a focused `feature/<name>` branch from `develop` for each new feature.
-- Commit related changes with clear messages.
-- Open a pull request into `develop`, review and test the change, then merge it.
-- Merge the tested `develop` branch into `main` when preparing a stable version.
+## Security
 
-## Security and deployment notes
-
-This configuration is intended for local development. The current game client uses local HTTP and the API currently permits cross-origin requests. Before public deployment, configure HTTPS, restrict CORS to the actual game client origin, and use an appropriately secured database and hosting environment.
-
-Firebase handles account password authentication. The backend stores a hash of its generated session token in SQLite. The Godot client stores its session token in its local Godot user-data configuration; use a protected platform credential store for a production release.
-
-Never commit Firebase configuration secrets, real user data, session tokens or a populated local database.\n\nThe backend selects its SQLite native bundle explicitly. It uses Microsoft.Data.Sqlite.Core with SQLitePCLRaw.bundle_e_sqlite3 3.0.5 rather than the default legacy bundle that brought in SQLitePCLRaw.lib.e_sqlite3 2.1.11. That older native package appears in the project's previous generated build output and is listed by the GitHub Advisory Database as affected by CVE-2025-6965. After restoring packages, verify the resolved dependency graph with `dotnet list package --vulnerable --include-transitive` and run a clean build.
-
-## External service and package references
-
-- Banana API documentation: https://marcconrad.com/uob/banana/doc.php
-- Banana API endpoint used by the game: https://marcconrad.com/uob/banana/api.php?out=json&base64=no
-- Microsoft.Data.Sqlite: https://learn.microsoft.com/dotnet/standard/data/sqlite/
-
-The Banana API and Microsoft.Data.Sqlite are external services/dependencies and are acknowledged here. Their use is separate from the original game code.
+- The Firebase Web API key is stored as a server-side Pages secret for the Functions API.
+- User passwords are sent directly to Firebase Authentication over HTTPS; the game database does not store user passwords.
+- Session tokens are hashed before being stored.
+- The API rejects cross-origin browser requests; the game and API share the Pages origin.
