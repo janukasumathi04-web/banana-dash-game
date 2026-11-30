@@ -1,4 +1,4 @@
-using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -88,7 +88,11 @@ internal sealed class FirebaseAuthClient(HttpClient http, IConfiguration configu
         var url = $"{IdentityToolkitBase}/{endpoint}?key={Uri.EscapeDataString(ApiKey ?? string.Empty)}";
         try
         {
-            using var response = await http.PostAsJsonAsync(url, payload, cancellationToken);
+            // Preserve the anonymous payload's runtime properties. Serializing the
+            // parameter as a plain object can otherwise send an empty JSON object.
+            var json = JsonSerializer.Serialize(payload, payload.GetType(), JsonOptions);
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var response = await http.PostAsync(url, content, cancellationToken);
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
             if (response.IsSuccessStatusCode)
             {
