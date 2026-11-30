@@ -30,3 +30,7 @@ Local runs still use the ASP.NET Core + SQLite backend at http://127.0.0.1:5080 
 6. Log out; confirm the previous session token is rejected.
 
 The D1 instance is empty at first deployment. Existing SQLite scores and account rows are not copied automatically.
+
+## Production branch
+
+The Cloudflare Pages project's production branch is `feature/cloudflare-hosting-only`. This branch deliberately keeps the original Godot sprites, gameplay scene and UI scripts unchanged; it contains only the hosting/API integration files listed above. Pushes to this branch trigger the production Pages build.
