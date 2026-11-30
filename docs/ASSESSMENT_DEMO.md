@@ -23,7 +23,7 @@ The game view emits the `caught` signal when the player's collision rectangle in
 
 ### API communication
 
-The Godot client sends JSON requests with `HTTPRequest` from `scripts/backend.gd`. The C# API validates the request, communicates with Firebase when authentication is needed and reads or writes player data in PostgreSQL.
+The Godot client sends JSON requests with `HTTPRequest` from `scripts/backend.gd`. The C# API validates the request, communicates with Firebase when authentication is needed and reads or writes player data in SQLite.
 
 ### Sessions
 
