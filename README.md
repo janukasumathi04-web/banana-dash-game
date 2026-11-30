@@ -98,6 +98,10 @@ Protected requests use a bearer session token. The API checks the token and the 
 
 GitHub Actions builds the .NET API and runs a headless Godot project smoke test on pushes and pull requests to `main` or `develop`.
 
+## Testing
+
+See [docs/TESTING.md](docs/TESTING.md) for the automated API and gameplay test results, what the tests cover, and the final manual checks that must be completed with your real Firebase project.
+
 ## Assessment walkthrough
 
 See [docs/ASSESSMENT_DEMO.md](docs/ASSESSMENT_DEMO.md) for a suggested 10-minute demonstration, the important files to show and the order to present them.
