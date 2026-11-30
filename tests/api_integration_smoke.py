@@ -50,6 +50,11 @@ class FakeFirebaseHandler(BaseHTTPRequestHandler):
         endpoint = urlparse(self.path).path.rsplit("/", 1)[-1]
         users = self.server.users  # type: ignore[attr-defined]
         tokens = self.server.tokens  # type: ignore[attr-defined]
+        self.server.requests.append({  # type: ignore[attr-defined]
+            "endpoint": endpoint,
+            "keys": sorted(payload.keys()),
+            "idToken": str(payload.get("idToken", payload.get("idtoken", ""))),
+        })
 
         if endpoint == "accounts:signUp":
             email = str(payload.get("email", "")).lower()
@@ -212,6 +217,7 @@ def main() -> int:
     firebase = ThreadingHTTPServer(("127.0.0.1", firebase_port), FakeFirebaseHandler)
     firebase.users = {}  # type: ignore[attr-defined]
     firebase.tokens = {}  # type: ignore[attr-defined]
+    firebase.requests = []  # type: ignore[attr-defined]
     firebase_thread = threading.Thread(target=firebase.serve_forever, daemon=True)
     firebase_thread.start()
 
@@ -230,9 +236,12 @@ def main() -> int:
             })
             require(400, status, "registration input validation", invalid)
 
-            player_token, player = register_and_verify(
-                api_base, "testplayer", "player@example.test", "TestPass123!"
-            )
+            try:
+                player_token, player = register_and_verify(
+                    api_base, "testplayer", "player@example.test", "TestPass123!"
+                )
+            except Exception as error:
+                raise RuntimeError(f"{error}; fake Firebase request trace={firebase.requests}") from error
             if player.get("role") != "player":
                 raise AssertionError(f"New standard account should have player role: {player}")
             print("PASS  new account receives standard player role")
@@ -271,9 +280,12 @@ def main() -> int:
             status, forbidden = api_request(api_base, "/api/admin/users", token=player_token)
             require(403, status, "admin endpoint rejects standard player", forbidden)
 
-            admin_token, admin = register_and_verify(
-                api_base, "testadmin", "admin@example.test", "AdminPass123!"
-            )
+            try:
+                admin_token, admin = register_and_verify(
+                    api_base, "testadmin", "admin@example.test", "AdminPass123!"
+                )
+            except Exception as error:
+                raise RuntimeError(f"{error}; fake Firebase request trace={firebase.requests}") from error
             if admin.get("role") != "admin":
                 raise AssertionError(f"Configured admin email was not assigned admin role: {admin}")
             print("PASS  server allowlist assigns admin role")
