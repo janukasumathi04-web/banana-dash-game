@@ -25,7 +25,7 @@ app.MapGet("/health", (FirebaseAuthClient firebase) => Results.Ok(new
     status = "ok",
     service = "Banana Zombie Dash API",
     firebaseConfigured = firebase.IsConfigured,
-    database = "PostgreSQL",
+    database = "SQLite",
     emailVerification = "Firebase Authentication"
 }));
 app.MapPost("/api/auth/register", HandleRegister);
