@@ -14,9 +14,10 @@ jobs:
   build-api:
     name: Build .NET API
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - name: Restore API
@@ -27,8 +28,9 @@ jobs:
   smoke-test-game:
     name: Import and launch Godot project
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Godot 4.7.2 Standard
         shell: bash
         run: |
@@ -51,17 +53,22 @@ jobs:
   api-integration:
     name: Test registration, sessions, scores and leaderboard
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.x"
+          python-version: "3.13"
       - name: Restore and build API
         run: |
           dotnet restore backend/BananaDash.Api/BananaDash.Api.csproj
           dotnet build backend/BananaDash.Api/BananaDash.Api.csproj --configuration Release --no-restore
-      - name: Run isolated end-to-end API checks
-        run: python tests/api_integration_smoke.py
+      - name: Run isolated end-to-end API checks twice
+        run: |
+          for attempt in 1 2; do
+            echo "Integration smoke-test pass ${attempt}/2"
+            python tests/api_integration_smoke.py
+          done
