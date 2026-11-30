@@ -17,6 +17,6 @@ This file lists the main external documentation and services used by the project
 
 ## Attribution
 
-- The project uses Godot Engine, .NET, Firebase Authentication and PostgreSQL/Npgsql as described above.
+- The project uses Godot Engine, .NET, Firebase Authentication and SQLite/Microsoft.Data.Sqlite as described above.
 - The source comments identify places where AI assistance was used for code review, explanations or implementation suggestions. The final project code should be reviewed and understood by the student presenting it.
 - Do not include private credentials in source control. Local environment files such as `backend/BananaDash.Api/.env` are excluded by `.gitignore`.
