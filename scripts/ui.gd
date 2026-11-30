@@ -2,7 +2,7 @@ class_name Ui
 extends RefCounted
 
 const INK := Color("12313A")
-const PAPER := Color("F4F6FA")
+const PAPER := Color("EAF2E6")
 const CREAM := Color("F4E8C4")
 const BANANA := Color("FFC928")
 const ZOMB := Color("86D66A")
