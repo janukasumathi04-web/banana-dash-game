@@ -14,14 +14,15 @@ if /I "%FIREBASE_API_KEY%"=="your_firebase_web_api_key" (
   exit /b 1
 )
 if "%DATABASE_URL%"=="" (
-  echo ERROR: Set DATABASE_URL to your Supabase PostgreSQL session-pooler URI.
+  echo ERROR: Set DATABASE_URL to your local PostgreSQL connection URI in .env.
   pause
   exit /b 1
 )
-if "%DATABASE_URL%"=="postgresql://postgres.YOUR_PROJECT_REF:URL_ENCODED_PASSWORD@YOUR_POOLER_HOST:5432/postgres" (
-  echo ERROR: Replace the DATABASE_URL placeholders in .env first.
+echo(%DATABASE_URL%| findstr /I /C:"CHANGE_ME" /C:"YOUR_PASSWORD" >nul
+if not errorlevel 1 (
+  echo ERROR: Replace the PostgreSQL password placeholder in .env first.
   pause
   exit /b 1
 )
-where dotnet >nul 2>&1 || (echo .NET SDK not found. Install .NET 10 SDK. & pause & exit /b 1)
-dotnet run --project "BananaDash.Api.csproj" --urls "http://0.0.0.0:5080"
+where dotnet >nul 2>&1 || (echo .NET 10 SDK not found. Install the .NET 10 SDK. & pause & exit /b 1)
+dotnet run --project "BananaDash.Api.csproj" --urls "http://127.0.0.1:5080"
