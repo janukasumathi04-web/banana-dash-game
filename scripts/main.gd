@@ -126,13 +126,20 @@ func _split_page(tagline: String) -> Dictionary:
 	_full(row)
 	row.add_theme_constant_override("separation", 0)
 	page.add_child(row)
-
 	var left := Control.new()
-	left.custom_minimum_size = Vector2(540, 0)
-	var bg := ColorRect.new()
-	bg.color = Ui.INK
-	_full(bg)
-	left.add_child(bg)
+	left.custom_minimum_size = Vector2(510, 0)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 1.0
+	var scenic := TextureRect.new()
+	scenic.texture = preload("res://assets/backgrounds/jungle_night.svg")
+	scenic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	scenic.stretch_mode = TextureRect.STRETCH_SCALE
+	_full(scenic)
+	left.add_child(scenic)
+	var shade := ColorRect.new()
+	shade.color = Color(0.02, 0.12, 0.15, 0.58)
+	_full(shade)
+	left.add_child(shade)
 	var accent := ColorRect.new()
 	accent.color = Ui.BANANA
 	accent.anchor_left = 1.0
@@ -140,46 +147,40 @@ func _split_page(tagline: String) -> Dictionary:
 	accent.anchor_bottom = 1.0
 	accent.offset_left = -5.0
 	left.add_child(accent)
-
 	var tv := VBoxContainer.new()
-	tv.position = Vector2(58, 58)
+	tv.position = Vector2(54, 48)
 	tv.custom_minimum_size = Vector2(420, 0)
-	tv.add_theme_constant_override("separation", 12)
-	var mark := Ui.label("●  THE ORIGINAL BANANA RUNNER", 13, Ui.BANANA)
-	tv.add_child(mark)
-	var brand := Ui.label("BANANA", 32, Ui.BANANA)
-	tv.add_child(brand)
-	var title := Ui.label("ZOMBIE\nDASH", 68, Color.WHITE)
-	title.add_theme_constant_override("line_spacing", -2)
+	tv.add_theme_constant_override("separation", 10)
+	tv.add_child(Ui.label("✦  THE JUNGLE RUN STARTS HERE", 13, Ui.BANANA))
+	tv.add_child(Ui.label("BANANA", 34, Ui.BANANA))
+	var title := Ui.label("ZOMBIE\\nDASH", 72, Color.WHITE)
+	title.add_theme_constant_override("line_spacing", -3)
 	tv.add_child(title)
-	var tl := Ui.wrap_label(tagline, 19, Color("C6CEDB"))
+	var tl := Ui.wrap_label(tagline, 18, Color("E6F0E0"))
 	tl.custom_minimum_size = Vector2(400, 0)
 	tv.add_child(tl)
 	var stats := HBoxContainer.new()
-	stats.add_theme_constant_override("separation", 10)
-	stats.add_child(Ui.tag("JUMP", Color("D9F4DF")))
+	stats.add_theme_constant_override("separation", 9)
+	stats.add_child(Ui.tag("JUMP", Color("DDF3C9")))
 	stats.add_child(Ui.tag("SOLVE", Color("FFF0B3")))
-	stats.add_child(Ui.tag("SURVIVE", Color("FFD9D9")))
+	stats.add_child(Ui.tag("SURVIVE", Color("FFD7C9")))
 	tv.add_child(stats)
 	left.add_child(tv)
-
 	var art := BrandArt.new()
 	art.anchor_top = 1.0
 	art.anchor_bottom = 1.0
 	art.anchor_right = 1.0
-	art.offset_left = 40.0
-	art.offset_right = -55.0
-	art.offset_top = -240.0
+	art.offset_left = 0.0
+	art.offset_right = 0.0
+	art.offset_top = -205.0
 	left.add_child(art)
 	row.add_child(left)
-
 	var cc := CenterContainer.new()
 	cc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(cc)
-	var cv := _card(500, Color.WHITE, 38)
+	var cv := _card(500, Color("FFFEF7"), 40)
 	cc.add_child(cv[0])
 	return {"page": page, "box": cv[1]}
-
 
 func _navbar(active: String) -> Control:
 	var bar := PanelContainer.new()
@@ -422,18 +423,18 @@ func _build_lobby() -> Control:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 32)
 	body.add_child(top)
-	var hero := _card(0, Ui.BANANA, 40)
+	var hero := _card(0, Color("12454A"), 40)
 	hero[0].size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var hv: VBoxContainer = hero[1]
 	hv.add_theme_constant_override("separation", 16)
-	hv.add_child(Ui.tag("WELCOME BACK, %s" % String(user.get("username", "PLAYER")).to_upper()))
-	hv.add_child(Ui.label("READY TO RUN?", 38))
-	hv.add_child(Ui.wrap_label("Jump the zombies, solve the banana puzzles and build a high score. Every completed run updates your place on the live leaderboard.", 19))
+	hv.add_child(Ui.tag("WELCOME BACK, %s" % String(user.get("username", "PLAYER")).to_upper(), Ui.BANANA))
+	hv.add_child(Ui.label("READY TO RUN?", 38, Color.WHITE))
+	hv.add_child(Ui.wrap_label("Jump the zombies, solve the banana puzzles and build a high score. Every completed run updates your place on the live leaderboard.", 19, Color("E5F1E5")))
 	var start := Ui.button("Start running", Ui.INK, Color.WHITE, 260, 60, 22)
 	start.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	start.pressed.connect(func() -> void: go("play"))
 	hv.add_child(start)
-	hv.add_child(Ui.label("Jump with Space, Up arrow, click or tap.", 15))
+	hv.add_child(Ui.label("Jump with Space, Up arrow, click or tap.", 15, Color("C2D8CA"))
 	top.add_child(hero[0])
 
 	var stats := _card(320, Color.WHITE, 28)
