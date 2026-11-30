@@ -1,27 +1,23 @@
 class_name BrandArt
 extends Control
+## Animated character vignette for the authentication screens.
 
 var _t := 0.0
-
 
 func _process(delta: float) -> void:
 	_t += delta
 	queue_redraw()
 
-
 func _draw() -> void:
-	var gy := size.y - 54.0
-	draw_rect(Rect2(0, gy, size.x, 4), Color("65718A"))
-	for x in [30.0, 170.0, 300.0, 400.0]:
-		draw_rect(Rect2(x, gy + 20, 28, 4), Color("65718A"))
-	draw_rect(Rect2(40, 30, 56, 14), Color("3B465D"))
-	draw_rect(Rect2(56, 18, 28, 14), Color("3B465D"))
-	draw_rect(Rect2(size.x - 130, 70, 72, 14), Color("3B465D"))
-	var hop := absf(sin(_t * 2.0)) * 70.0
-	draw_ellipse_shadow(Vector2(130, gy + 2), 26.0 - hop * 0.12)
-	Sprites.runner(self, Vector2(130, gy - hop), 1.3, _t, hop > 2.0, Color.WHITE)
-	Sprites.zombie(self, Vector2(size.x - 120, gy), 1.3, _t)
-
-
-func draw_ellipse_shadow(c: Vector2, r: float) -> void:
-	draw_rect(Rect2(c - Vector2(r, 3), Vector2(r * 2.0, 6)), Color(0.0, 0.0, 0.0, 0.24))
+	var gy := size.y - 30.0
+	draw_rect(Rect2(0, gy, size.x, size.y - gy), Color("173A39", 0.92))
+	draw_rect(Rect2(0, gy, size.x, 5), Color("E9B82F"))
+	for x in [20.0, 82.0, 150.0, 232.0, 320.0, 405.0]:
+		draw_rect(Rect2(x, gy + 20, 24, 3), Color("6C8762"))
+	var hop := absf(sin(_t * 2.2)) * 38.0
+	var runner_x := size.x * 0.30
+	var zombie_x := size.x * 0.78
+	draw_circle(Vector2(runner_x, gy + 1), 22.0 - hop * 0.13, Color(0.02, 0.05, 0.08, 0.30))
+	Sprites.runner(self, Vector2(runner_x, gy - hop), 1.0, _t, hop > 2.0)
+	Sprites.zombie(self, Vector2(zombie_x, gy), 0.92, _t, 1)
+	Sprites.banana(self, Vector2(size.x * 0.55, gy - 68.0 + sin(_t * 2.0) * 5.0), 0.65)
