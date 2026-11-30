@@ -17,8 +17,7 @@ builder.Services.AddCors(options => options.AddPolicy("GameClient", policy =>
 
 var app = builder.Build();
 app.UseCors("GameClient");
-// PostgreSQL is hosted separately from the free API container so player data survives restarts.
-// The database connection is validated and schema migrations are applied before accepting requests.
+// Validate the database connection and create the required tables before accepting requests.
 app.Services.GetRequiredService<Database>().Initialize();
 
 app.MapGet("/health", (FirebaseAuthClient firebase) => Results.Ok(new
@@ -26,7 +25,7 @@ app.MapGet("/health", (FirebaseAuthClient firebase) => Results.Ok(new
     status = "ok",
     service = "Banana Zombie Dash API",
     firebaseConfigured = firebase.IsConfigured,
-    database = "PostgreSQL",
+    database = "SQLite",
     emailVerification = "Firebase Authentication"
 }));
 app.MapPost("/api/auth/register", HandleRegister);

@@ -12,8 +12,8 @@ var base_url := DEFAULT_BASE_URL
 
 
 func _ready() -> void:
-	# Production builds generate this config with the public HTTPS API URL.
-	# Local development falls back to the local ASP.NET Core server.
+	# An optional local config can override the default API address.
+	# The default is the local ASP.NET Core server.
 	var config := ConfigFile.new()
 	if config.load(API_CONFIG_PATH) == OK:
 		var configured := str(config.get_value("api", "base_url", DEFAULT_BASE_URL)).strip_edges()
