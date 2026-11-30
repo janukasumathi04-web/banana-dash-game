@@ -153,7 +153,7 @@ func _split_page(tagline: String) -> Dictionary:
 	tv.add_theme_constant_override("separation", 10)
 	tv.add_child(Ui.label("✦  THE JUNGLE RUN STARTS HERE", 13, Ui.BANANA))
 	tv.add_child(Ui.label("BANANA", 34, Ui.BANANA))
-	var title := Ui.label("ZOMBIE\\nDASH", 72, Color.WHITE)
+	var title := Ui.label("ZOMBIE\nDASH", 72, Color.WHITE)
 	title.add_theme_constant_override("line_spacing", -3)
 	tv.add_child(title)
 	var tl := Ui.wrap_label(tagline, 18, Color("E6F0E0"))
