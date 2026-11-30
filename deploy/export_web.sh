@@ -43,15 +43,19 @@ fi
 chmod +x "$GODOT_BIN"
 
 TEMPLATE_EXTRACT="$TMP_DIR/template-files"
-mkdir -p "$TEMPLATE_EXTRACT" "$HOME/.local/share/godot/export_templates"
+TEMPLATE_ROOT="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+mkdir -p "$TEMPLATE_EXTRACT" "$TEMPLATE_ROOT"
 unzip -q "$TMP_DIR/templates.tpz" -d "$TEMPLATE_EXTRACT"
-if [[ -d "$TEMPLATE_EXTRACT/templates/${GODOT_VERSION}.stable" ]]; then
-  cp -a "$TEMPLATE_EXTRACT/templates/${GODOT_VERSION}.stable" "$HOME/.local/share/godot/export_templates/"
-elif [[ -d "$TEMPLATE_EXTRACT/${GODOT_VERSION}.stable" ]]; then
-  cp -a "$TEMPLATE_EXTRACT/${GODOT_VERSION}.stable" "$HOME/.local/share/godot/export_templates/"
-else
-  echo "ERROR: Could not find ${GODOT_VERSION}.stable export templates in the downloaded archive."
-  find "$TEMPLATE_EXTRACT" -maxdepth 3 -type d -print
+if [[ ! -d "$TEMPLATE_EXTRACT/templates" ]]; then
+  echo "ERROR: The Godot TPZ archive does not contain its expected templates/ folder."
+  find "$TEMPLATE_EXTRACT" -maxdepth 3 -print
+  exit 1
+fi
+# A TPZ archive's inner templates/ files belong directly inside the versioned
+# export_templates/<version>.stable directory expected by Godot.
+cp -a "$TEMPLATE_EXTRACT/templates/." "$TEMPLATE_ROOT/"
+if ! find "$TEMPLATE_ROOT" -maxdepth 1 -type f -print -quit | grep -q .; then
+  echo "ERROR: No export template files were installed in $TEMPLATE_ROOT."
   exit 1
 fi
 
