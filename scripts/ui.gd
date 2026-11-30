@@ -1,16 +1,16 @@
 class_name Ui
 extends RefCounted
 
-const INK := Color("17202E")
+const INK := Color("12313A")
 const PAPER := Color("F4F6FA")
-const CREAM := Color("FBFAF5")
-const BANANA := Color("FFD23F")
-const ZOMB := Color("66C98A")
-const DANGER := Color("D94B58")
-const MUTE := Color("697487")
-const OKGREEN := Color("16845B")
-const LINK := Color("3759C7")
-const BORDER := Color("E5E8EF")
+const CREAM := Color("F4E8C4")
+const BANANA := Color("FFC928")
+const ZOMB := Color("86D66A")
+const DANGER := Color("E34F4E")
+const MUTE := Color("637A78")
+const OKGREEN := Color("207B50")
+const LINK := Color("267B80")
+const BORDER := Color("D3E0D2")
 
 
 static func box(bg: Color, radius: int = 12, shadow: bool = false, border_col: Color = BORDER) -> StyleBoxFlat:
