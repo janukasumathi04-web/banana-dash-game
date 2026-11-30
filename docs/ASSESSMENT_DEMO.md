@@ -37,7 +37,7 @@ The API identifies the player from the session and checks the player's role befo
 
 - Run the project once in Godot and make sure the opening screen appears.
 - Start the local API and verify that registration/login can reach it.
-- Make sure PostgreSQL is running and the local database exists.
+- The API creates its local SQLite database automatically when it starts.
 - Confirm the Firebase Email/Password provider is enabled.
 - Use a test account and do not show passwords, API keys, connection strings or other secrets on screen.
 - Have the source files and GitHub Actions page open in advance.
