@@ -40,6 +40,22 @@ internal sealed class Database
             if (credentials.Length != 2)
                 throw new InvalidOperationException("DATABASE_URL must include a PostgreSQL username and password.");
 
+            var sslSetting = configuration["DB_SSL_MODE"];
+            if (string.IsNullOrWhiteSpace(sslSetting))
+            {
+                foreach (var parameter in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var parts = parameter.Split('=', 2);
+                    if (parts.Length == 2 && Uri.UnescapeDataString(parts[0]).Equals("sslmode", StringComparison.OrdinalIgnoreCase))
+                    {
+                        sslSetting = Uri.UnescapeDataString(parts[1]);
+                        break;
+                    }
+                }
+            }
+            var parsedSslMode = Enum.TryParse<SslMode>(sslSetting, true, out var uriSslMode)
+                ? uriSslMode : SslMode.Require;
+
             return new NpgsqlConnectionStringBuilder
             {
                 Host = uri.Host,
@@ -47,7 +63,7 @@ internal sealed class Database
                 Username = credentials[0],
                 Password = credentials[1],
                 Database = uri.AbsolutePath.Trim('/').Length == 0 ? "postgres" : uri.AbsolutePath.Trim('/'),
-                SslMode = SslMode.Require,
+                SslMode = parsedSslMode,
                 Pooling = true,
                 Timeout = 15,
                 CommandTimeout = 30,
