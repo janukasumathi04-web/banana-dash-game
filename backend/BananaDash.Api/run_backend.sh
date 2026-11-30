@@ -10,9 +10,9 @@ if [ -z "${FIREBASE_API_KEY:-}" ] || [ "$FIREBASE_API_KEY" = "your_firebase_web_
   exit 1
 fi
 case "${DATABASE_URL:-}" in
-  ""|*YOUR_PROJECT_REF*|*URL_ENCODED_PASSWORD*|*YOUR_POOLER_HOST*)
-    echo "ERROR: Set DATABASE_URL to the Supabase PostgreSQL session-pooler URI in .env."
+  ""|*CHANGE_ME*|*YOUR_PASSWORD*|*YOUR_PROJECT_REF*|*YOUR_POOLER_HOST*)
+    echo "ERROR: Set DATABASE_URL to your local PostgreSQL URI in .env."
     exit 1
     ;;
 esac
-exec dotnet run --urls "${ASPNETCORE_URLS:-http://0.0.0.0:5080}"
+exec dotnet run --urls "${ASPNETCORE_URLS:-http://127.0.0.1:5080}"
