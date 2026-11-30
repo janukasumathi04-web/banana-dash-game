@@ -39,15 +39,16 @@ class FakeFirebaseHandler(BaseHTTPRequestHandler):
 
     def send_json(self, status: int, data: dict) -> None:
         body = json.dumps(data).encode("utf-8")
+        # Set the handler state as well as the HTTP header before writing. This
+        # prevents BaseHTTPRequestHandler from entering another keep-alive request
+        # cycle even if the client disconnects while the response is being sent.
+        self.close_connection = True
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        # Close each test-double response explicitly so the API HttpClient never
-        # reuses a half-closed connection between separate Firebase operations.
         self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
-        self.close_connection = True
 
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
@@ -166,13 +167,21 @@ def start_api(base: str, firebase_base: str, db_path: Path,
         "DB_PATH": str(db_path),
         "ADMIN_EMAILS": "admin@example.test",
     })
-    log = open(log_path, "a", encoding="utf-8")
-    process = subprocess.Popen(
-        ["dotnet", "run", "--no-build", "--configuration", "Release",
-         "--project", str(PROJECT), "--urls", base],
-        cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
-    )
-    wait_for_api(process, base, log_path)
+    # Popen duplicates the output handle for the child, so the parent can close
+    # its copy immediately instead of leaking one handle per API restart.
+    with log_path.open("a", encoding="utf-8") as log:
+        process = subprocess.Popen(
+            ["dotnet", "run", "--no-build", "--configuration", "Release",
+             "--project", str(PROJECT), "--urls", base],
+            cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+        )
+
+    try:
+        wait_for_api(process, base, log_path)
+    except BaseException:
+        # A failed readiness check must not leave a background API process alive.
+        stop_api(process)
+        raise
     return process
 
 
@@ -215,11 +224,13 @@ def register_and_verify(base: str, username: str, email: str, password: str) -> 
 def main() -> int:
     if not PROJECT.exists():
         raise FileNotFoundError(PROJECT)
-    api_port, firebase_port = free_port(), free_port()
+    # Let the OS reserve the fake Firebase port first. Choosing both ports
+    # before either server binds leaves a small chance that they collide.
+    firebase = ThreadingHTTPServer(("127.0.0.1", 0), FakeFirebaseHandler)
+    firebase_port = int(firebase.server_address[1])
+    api_port = free_port()
     api_base = f"http://127.0.0.1:{api_port}"
     firebase_base = f"http://127.0.0.1:{firebase_port}/v1"
-
-    firebase = ThreadingHTTPServer(("127.0.0.1", firebase_port), FakeFirebaseHandler)
     firebase.users = {}  # type: ignore[attr-defined]
     firebase.tokens = {}  # type: ignore[attr-defined]
     firebase.requests = []  # type: ignore[attr-defined]
