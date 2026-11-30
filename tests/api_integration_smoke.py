@@ -212,7 +212,7 @@ def start_api(firebase_base: str, db_path: Path,
             wait_for_api(process, base, log_path)
         except BaseException:
             stop_api(process)
-            log_text = log_path.read_text(errors="replace")[log_offset:].lower()
+            log_text = log_path.read_bytes()[log_offset:].decode("utf-8", errors="replace").lower()
             address_collision = (
                 process.returncode is not None
                 and any(marker in log_text for marker in port_markers)
