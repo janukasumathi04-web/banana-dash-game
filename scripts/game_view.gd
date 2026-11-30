@@ -3,12 +3,14 @@ extends Control
 
 signal caught
 
+const JUNGLE_BACKGROUND: Texture2D = preload("res://assets/backgrounds/jungle_night.svg")
+
 const W := 1280.0
 const GROUND_Y := 560.0
 const PLAYER_X := 220.0
 const GRAVITY := 2300.0
 const JUMP_V := 860.0
-const SCALE := 1.3
+const SCALE := 1.0
 const SPEEDS := [460.0, 676.0, 1064.0]       
 const PHASE_START := [0, 100, 300]        
 const ANSWER_TIME := [30, 20, 10]           
@@ -150,11 +152,11 @@ func _step(dt: float) -> void:
 	if invuln > 0.0:
 		invuln -= dt
 		return
-	var me := Rect2(PLAYER_X - 14.0, GROUND_Y - py - 58.0, 28.0, 56.0)
+	var me := Rect2(PLAYER_X - 16.0, GROUND_Y - py - 82.0, 32.0, 80.0)
 	for o in obstacles:
 		for k in int(o["n"]):
 			var zx: float = o["x"] + k * 64.0
-			if me.intersects(Rect2(zx - 16.0, GROUND_Y - 70.0, 36.0, 70.0)):
+			if me.intersects(Rect2(zx - 20.0, GROUND_Y - 82.0, 40.0, 82.0)):
 				running = false
 				caught.emit()
 				return
@@ -162,37 +164,38 @@ func _step(dt: float) -> void:
 
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
-	draw_rect(Rect2(0, 0, W, 720), Ui.CREAM)
+	draw_texture_rect(JUNGLE_BACKGROUND, Rect2(0, 0, W, 720), false)
+	draw_rect(Rect2(0, 72, W, 390), Color(0.015, 0.06, 0.12, 0.18))
 	for c in clouds:
-		draw_rect(Rect2(c.x, c.y, 110, 16), Color("DDD9C8"))
-		draw_rect(Rect2(c.x + 24, c.y - 16, 56, 16), Color("DDD9C8"))
-	draw_rect(Rect2(0, GROUND_Y, W, 4), Ui.INK)
+		draw_circle(c, 8.0, Color(0.64, 1.0, 0.36, 0.10))
+		draw_circle(c, 2.8, Color("C7FF78"))
 	for m in marks:
-		draw_rect(Rect2(m.x, GROUND_Y + m.y, 18 + int(m.y) % 3 * 12, 4), Ui.INK)
-
+		draw_circle(m, 2.0, Color(1.0, 0.83, 0.27, 0.75))
+	draw_rect(Rect2(0, GROUND_Y + 1, W, 5), Color(0.08, 0.12, 0.08, 0.42))
 	for o in obstacles:
 		for k in int(o["n"]):
-			Sprites.zombie(self, Vector2(o["x"] + k * 64.0, GROUND_Y), SCALE, t + k * 0.7)
+			Sprites.zombie(self, Vector2(o["x"] + k * 64.0, GROUND_Y), SCALE, t + k * 0.7, k)
 	var blink := invuln > 0.0 and int(invuln * 10.0) % 2 == 0
 	if not blink:
 		Sprites.runner(self, Vector2(PLAYER_X, GROUND_Y - py), SCALE, t, py > 0.5)
-
-	# HUD bar
-	draw_rect(Rect2(0, 0, W, 72), Ui.INK)
-	var tag := Rect2(40, 18, 260, 36)
-	draw_rect(tag, PHASE_COLORS[phase - 1])
-	draw_string(font, Vector2(tag.position.x, 43), "PHASE %d · %s" % [phase, PHASE_NAMES[phase - 1]], HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, 17, Ui.INK)
-	draw_string(font, Vector2(330, 42), "Speed", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+	draw_rect(Rect2(0, 0, W, 72), Color("102536", 0.94))
+	draw_rect(Rect2(0, 69, W, 3), Color("E9B82F"))
+	var phase_style := Ui.box(PHASE_COLORS[phase - 1], 10, false, Color("FFF0B0"))
+	draw_style_box(phase_style, Rect2(32, 17, 272, 38))
+	draw_string(font, Vector2(43, 42), "PHASE %d  ·  %s" % [phase, PHASE_NAMES[phase - 1]], HORIZONTAL_ALIGNMENT_CENTER, 250, 17, Ui.INK)
+	draw_string(font, Vector2(332, 42), "THREAT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("DCE9E6"))
 	for i in 3:
-		draw_rect(Rect2(392 + i * 34, 31, 28, 10), Ui.BANANA if i < phase else Ui.MUTE)
-	draw_string(font, Vector2(520, 42), "Answer time if caught: %d s" % ANSWER_TIME[phase - 1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Ui.BANANA)
-	draw_string(font, Vector2(820, 40), "HI %05d" % hi, HORIZONTAL_ALIGNMENT_RIGHT, 150, 18, Color("9AA3B5"))
-	draw_string(font, Vector2(990, 46), "%05d" % int(score), HORIZONTAL_ALIGNMENT_RIGHT, 170, 34, Ui.BANANA)
-	draw_string(font, Vector2(1180, 42), "P = pause", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("9AA3B5"))
-
+		var active_color := Ui.BANANA if i < phase else Color("456171")
+		draw_style_box(Ui.box(active_color, 5, false, active_color), Rect2(402 + i * 36, 29, 29, 13))
+	draw_string(font, Vector2(540, 42), "PUZZLE TIMER  %ds" % ANSWER_TIME[phase - 1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("FFE08A"))
+	draw_string(font, Vector2(846, 39), "BEST  %05d" % hi, HORIZONTAL_ALIGNMENT_RIGHT, 145, 15, Color("C1D4D6"))
+	draw_string(font, Vector2(1000, 47), "%05d" % int(score), HORIZONTAL_ALIGNMENT_RIGHT, 170, 33, Ui.BANANA)
+	draw_string(font, Vector2(1185, 42), "P  PAUSE", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("C1D4D6"))
 	if hint_t > 0.0:
-		draw_string(font, Vector2(0, 640), "Space, Up arrow, click or tap to jump", HORIZONTAL_ALIGNMENT_CENTER, W, 20, Ui.MUTE)
+		draw_style_box(Ui.box(Color("102536", 0.82), 12, false, Color("B9D3C2")), Rect2(405, 625, 470, 42))
+		draw_string(font, Vector2(0, 652), "SPACE  /  UP  /  CLICK  TO JUMP", HORIZONTAL_ALIGNMENT_CENTER, W, 16, Color("F7F5DD"))
 	if paused:
-		draw_rect(Rect2(0, 72, W, 648), Color(0.09, 0.125, 0.18, 0.7))
-		draw_string(font, Vector2(0, 360), "PAUSED", HORIZONTAL_ALIGNMENT_CENTER, W, 44, Color.WHITE)
-		draw_string(font, Vector2(0, 410), "Press P, Space or click to resume", HORIZONTAL_ALIGNMENT_CENTER, W, 20, Ui.BANANA)
+		draw_rect(Rect2(0, 72, W, 648), Color(0.03, 0.08, 0.13, 0.76))
+		draw_style_box(Ui.box(Color("142D3B"), 22, true, Color("E9B82F")), Rect2(385, 270, 510, 190))
+		draw_string(font, Vector2(0, 350), "PAUSED", HORIZONTAL_ALIGNMENT_CENTER, W, 44, Color.WHITE)
+		draw_string(font, Vector2(0, 403), "Press P, SPACE or click to resume", HORIZONTAL_ALIGNMENT_CENTER, W, 19, Ui.BANANA)
