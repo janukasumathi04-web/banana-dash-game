@@ -51,7 +51,7 @@ static func runner(ci: CanvasItem, p: Vector2, s: float, t: float, jumping: bool
 	ci.draw_circle(p+Vector2(18,-55)*s,3.1*s,Color("342B27"))
 	ci.draw_line(p+Vector2(-3,-68)*s,p+Vector2(8,-67)*s,OUTLINE,3*s,true)
 	ci.draw_line(p+Vector2(10,-67)*s,p+Vector2(22,-65)*s,OUTLINE,3*s,true)
-	ci.draw_ellipse(p+Vector2(10,-39)*s,Vector2(8,5)*s,Color("4A1D27"))
+	ci.draw_circle(p+Vector2(10,-39)*s,7*s,Color("4A1D27"))
 	ci.draw_line(p+Vector2(2,-39)*s,p+Vector2(17,-39)*s,Color("FF8290"),2*s,true)
 	ci.draw_line(p+Vector2(-2,-86)*s,p+Vector2(2,-95)*s,OUTLINE,5*s,true)
 	ci.draw_line(p+Vector2(-2,-87)*s,p+Vector2(2,-95)*s,Color("4F8A42"),2.5*s,true)
