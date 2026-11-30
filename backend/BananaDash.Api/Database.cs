@@ -1,12 +1,8 @@
-using Npgsql;
+using Microsoft.Data.Sqlite;
 using System.Globalization;
 
 namespace BananaDash.Api;
 
-// PostgreSQL data access for local and remote runs. SQL uses parameters throughout.
-// References: https://www.npgsql.org/doc/ and https://www.postgresql.org/docs/current/
-// AI assistance: OpenAI ChatGPT helped review the SQLite-to-PostgreSQL migration;
-// this project-specific implementation was adapted to the existing registration/session/leaderboard model.
 internal sealed class Database
 {
     private readonly string _connectionString;
@@ -15,7 +11,6 @@ internal sealed class Database
     public Database(IConfiguration configuration)
     {
         _connectionString = BuildConnectionString(configuration);
-        // Admin identities are supplied by server configuration, never by client registration data.
         _adminEmails = (configuration["ADMIN_EMAILS"] ?? string.Empty)
             .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(email => email.ToLowerInvariant())
@@ -24,69 +19,17 @@ internal sealed class Database
 
     private static string BuildConnectionString(IConfiguration configuration)
     {
-        // PostgreSQL URIs are converted to Npgsql's key/value connection-string format,
-        // so parse the URI into a typed builder rather than passing credentials around manually.
-        var configured = configuration["DATABASE_URL"]
-            ?? configuration.GetConnectionString("DefaultConnection");
-        if (string.IsNullOrWhiteSpace(configured))
-            throw new InvalidOperationException(
-                "DATABASE_URL is missing. Set it to the PostgreSQL connection URI in the backend environment.");
-
-        if (Uri.TryCreate(configured, UriKind.Absolute, out var uri) &&
-            (uri.Scheme.Equals("postgres", StringComparison.OrdinalIgnoreCase) ||
-             uri.Scheme.Equals("postgresql", StringComparison.OrdinalIgnoreCase)))
-        {
-            var credentials = Uri.UnescapeDataString(uri.UserInfo).Split(':', 2);
-            if (credentials.Length != 2)
-                throw new InvalidOperationException("DATABASE_URL must include a PostgreSQL username and password.");
-
-            var sslSetting = configuration["DB_SSL_MODE"];
-            if (string.IsNullOrWhiteSpace(sslSetting))
-            {
-                foreach (var parameter in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var parts = parameter.Split('=', 2);
-                    if (parts.Length == 2 && Uri.UnescapeDataString(parts[0]).Equals("sslmode", StringComparison.OrdinalIgnoreCase))
-                    {
-                        sslSetting = Uri.UnescapeDataString(parts[1]);
-                        break;
-                    }
-                }
-            }
-            var parsedSslMode = Enum.TryParse<SslMode>(sslSetting, true, out var uriSslMode)
-                ? uriSslMode : SslMode.Require;
-
-            return new NpgsqlConnectionStringBuilder
-            {
-                Host = uri.Host,
-                Port = uri.IsDefaultPort ? 5432 : uri.Port,
-                Username = credentials[0],
-                Password = credentials[1],
-                Database = uri.AbsolutePath.Trim('/').Length == 0 ? "postgres" : uri.AbsolutePath.Trim('/'),
-                SslMode = parsedSslMode,
-                Pooling = true,
-                Timeout = 15,
-                CommandTimeout = 30,
-                MaxPoolSize = 5
-            }.ConnectionString;
-        }
-
-        // Key/value Npgsql connection strings are also supported for local development.
-        var builder = new NpgsqlConnectionStringBuilder(configured)
-        {
-            SslMode = Enum.TryParse<SslMode>(configuration["DB_SSL_MODE"], true, out var sslMode)
-                ? sslMode : SslMode.Require,
-            Pooling = true,
-            Timeout = 15,
-            CommandTimeout = 30,
-            MaxPoolSize = 5
-        };
-        return builder.ConnectionString;
+        var configured = configuration["DB_PATH"];
+        var path = string.IsNullOrWhiteSpace(configured)
+            ? Path.Combine(Directory.GetCurrentDirectory(), "data", "banana_dash.db")
+            : Path.GetFullPath(configured);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        return new SqliteConnectionStringBuilder { DataSource = path, ForeignKeys = true }.ToString();
     }
 
-    public NpgsqlConnection Open()
+    public SqliteConnection Open()
     {
-        var connection = new NpgsqlConnection(_connectionString);
+        var connection = new SqliteConnection(_connectionString);
         connection.Open();
         return connection;
     }
@@ -96,12 +39,14 @@ internal sealed class Database
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
+            PRAGMA journal_mode = WAL;
+            PRAGMA foreign_keys = ON;
             CREATE TABLE IF NOT EXISTS users (
-                id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-                username TEXT NOT NULL,
-                email TEXT NOT NULL,
-                password_salt TEXT NOT NULL DEFAULT '',
-                password_hash TEXT NOT NULL DEFAULT '',
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                password_salt TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
                 best_score INTEGER NOT NULL DEFAULT 0,
                 farthest_phase INTEGER NOT NULL DEFAULT 0,
                 puzzles_solved INTEGER NOT NULL DEFAULT 0,
@@ -109,12 +54,11 @@ internal sealed class Database
                 firebase_uid TEXT NULL,
                 role TEXT NOT NULL DEFAULT 'player'
             );
-
             CREATE TABLE IF NOT EXISTS pending_registrations (
-                email TEXT PRIMARY KEY,
-                username TEXT NOT NULL,
-                password_salt TEXT NOT NULL DEFAULT '',
-                password_hash TEXT NOT NULL DEFAULT '',
+                email TEXT PRIMARY KEY COLLATE NOCASE,
+                username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                password_salt TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
                 otp_salt TEXT NOT NULL DEFAULT '',
                 otp_hash TEXT NOT NULL DEFAULT '',
                 expires_at TEXT NOT NULL,
@@ -124,59 +68,72 @@ internal sealed class Database
                 created_at TEXT NOT NULL,
                 firebase_uid TEXT NOT NULL DEFAULT ''
             );
-
             CREATE TABLE IF NOT EXISTS sessions (
                 token_hash TEXT PRIMARY KEY,
-                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 expires_at TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
-
             CREATE TABLE IF NOT EXISTS runs (
-                id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 score INTEGER NOT NULL,
                 phase INTEGER NOT NULL,
                 puzzles_solved INTEGER NOT NULL,
                 created_at TEXT NOT NULL
             );
-
-            ALTER TABLE users ADD COLUMN IF NOT EXISTS firebase_uid TEXT NULL;
-            ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'player';
-            ALTER TABLE pending_registrations ADD COLUMN IF NOT EXISTS firebase_uid TEXT NOT NULL DEFAULT '';
-
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_unique ON users (lower(username));
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users (lower(email));
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_username_unique ON pending_registrations (lower(username));
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid ON users(firebase_uid) WHERE firebase_uid IS NOT NULL AND firebase_uid <> '';
-            CREATE INDEX IF NOT EXISTS idx_users_leaderboard ON users(best_score DESC, lower(username) ASC);
+            CREATE INDEX IF NOT EXISTS idx_users_leaderboard ON users(best_score DESC, username COLLATE NOCASE ASC);
             CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
             CREATE INDEX IF NOT EXISTS idx_runs_user ON runs(user_id, created_at DESC);
-
-            DELETE FROM pending_registrations WHERE firebase_uid IS NULL OR firebase_uid = '';
             """;
         command.ExecuteNonQuery();
 
-        // Fail closed: all roles are reset to player, then the server-side allowlist grants admin.
+        // Migrate databases created by earlier OTP/Resend project versions.
+        EnsureColumn(connection, "users", "firebase_uid", "TEXT NULL");
+        EnsureColumn(connection, "users", "role", "TEXT NOT NULL DEFAULT 'player'");
+        EnsureColumn(connection, "pending_registrations", "firebase_uid", "TEXT NOT NULL DEFAULT ''");
+        using var cleanup = connection.CreateCommand();
+        cleanup.CommandText = "DELETE FROM pending_registrations WHERE firebase_uid IS NULL OR firebase_uid = ''";
+        cleanup.ExecuteNonQuery(); // Old OTP-only pending records cannot be verified by Firebase.
+        using var index = connection.CreateCommand();
+        index.CommandText = "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid ON users(firebase_uid) WHERE firebase_uid IS NOT NULL AND firebase_uid <> ''";
+        index.ExecuteNonQuery();
+
+        // Default to player on every start, then grant admin only through server configuration.
         using var resetRoles = connection.CreateCommand();
         resetRoles.CommandText = "UPDATE users SET role = 'player'";
         resetRoles.ExecuteNonQuery();
-
         foreach (var email in _adminEmails)
         {
             using var grantAdmin = connection.CreateCommand();
-            grantAdmin.CommandText = "UPDATE users SET role = 'admin' WHERE lower(email) = lower(@email)";
-            grantAdmin.Parameters.AddWithValue("email", email);
+            grantAdmin.CommandText = "UPDATE users SET role = 'admin' WHERE email = $email COLLATE NOCASE";
+            grantAdmin.Parameters.AddWithValue("$email", email);
             grantAdmin.ExecuteNonQuery();
         }
+    }
+
+    private static void EnsureColumn(SqliteConnection connection, string table, string column, string definition)
+    {
+        using var info = connection.CreateCommand();
+        info.CommandText = $"PRAGMA table_info({table})";
+        using var reader = info.ExecuteReader();
+        while (reader.Read())
+        {
+            if (reader.GetString(1).Equals(column, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        reader.Close();
+        using var alter = connection.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition}";
+        alter.ExecuteNonQuery();
     }
 
     public void DeleteExpiredPendings()
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM pending_registrations WHERE expires_at <= @now";
-        command.Parameters.AddWithValue("now", DateText(DateTime.UtcNow));
+        command.CommandText = "DELETE FROM pending_registrations WHERE expires_at <= $now";
+        command.Parameters.AddWithValue("$now", DateText(DateTime.UtcNow));
         command.ExecuteNonQuery();
     }
 
@@ -184,34 +141,34 @@ internal sealed class Database
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT EXISTS(SELECT 1 FROM users WHERE lower(username) = lower(@username) OR lower(email) = lower(@email))";
-        command.Parameters.AddWithValue("username", username);
-        command.Parameters.AddWithValue("email", email);
-        return Convert.ToBoolean(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM users WHERE username = $username COLLATE NOCASE OR email = $email COLLATE NOCASE)";
+        command.Parameters.AddWithValue("$username", username);
+        command.Parameters.AddWithValue("$email", email);
+        return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture) == 1;
     }
 
     public bool PendingUsernameTaken(string username, string email)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT EXISTS(SELECT 1 FROM pending_registrations WHERE lower(username) = lower(@username) AND lower(email) <> lower(@email))";
-        command.Parameters.AddWithValue("username", username);
-        command.Parameters.AddWithValue("email", email);
-        return Convert.ToBoolean(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM pending_registrations WHERE username = $username COLLATE NOCASE AND email <> $email COLLATE NOCASE)";
+        command.Parameters.AddWithValue("$username", username);
+        command.Parameters.AddWithValue("$email", email);
+        return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture) == 1;
     }
 
     public PendingRegistration? GetPending(string email) => GetPendingBySql(
-        "SELECT email, username, password_salt, password_hash, firebase_uid, expires_at, resend_after, resend_count FROM pending_registrations WHERE lower(email) = lower(@id)", email);
+        "SELECT email, username, password_salt, password_hash, firebase_uid, expires_at, resend_after, resend_count FROM pending_registrations WHERE email = $id COLLATE NOCASE", email);
 
     public PendingRegistration? GetPendingByIdentifier(string identifier) => GetPendingBySql(
-        "SELECT email, username, password_salt, password_hash, firebase_uid, expires_at, resend_after, resend_count FROM pending_registrations WHERE lower(email) = lower(@id) OR lower(username) = lower(@id) LIMIT 1", identifier);
+        "SELECT email, username, password_salt, password_hash, firebase_uid, expires_at, resend_after, resend_count FROM pending_registrations WHERE email = $id COLLATE NOCASE OR username = $id COLLATE NOCASE LIMIT 1", identifier);
 
     private PendingRegistration? GetPendingBySql(string sql, string identifier)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = sql;
-        command.Parameters.AddWithValue("id", identifier);
+        command.Parameters.AddWithValue("$id", identifier);
         using var reader = command.ExecuteReader();
         if (!reader.Read()) return null;
         return new PendingRegistration(
@@ -226,21 +183,21 @@ internal sealed class Database
         command.CommandText = """
             INSERT INTO pending_registrations(email, username, password_salt, password_hash, otp_salt, otp_hash,
                 expires_at, resend_after, attempts, resend_count, created_at, firebase_uid)
-            VALUES(@email, @username, @passwordSalt, @passwordHash, '', '', @expires, @resend, 0, @resendCount, @created, @firebaseUid)
-            ON CONFLICT(email) DO UPDATE SET username=EXCLUDED.username, password_salt=EXCLUDED.password_salt,
-                password_hash=EXCLUDED.password_hash, otp_salt='', otp_hash='', expires_at=EXCLUDED.expires_at,
-                resend_after=EXCLUDED.resend_after, attempts=0, resend_count=EXCLUDED.resend_count,
-                created_at=EXCLUDED.created_at, firebase_uid=EXCLUDED.firebase_uid;
+            VALUES($email, $username, $passwordSalt, $passwordHash, '', '', $expires, $resend, 0, $resendCount, $created, $firebaseUid)
+            ON CONFLICT(email) DO UPDATE SET username=excluded.username, password_salt=excluded.password_salt,
+                password_hash=excluded.password_hash, otp_salt='', otp_hash='', expires_at=excluded.expires_at,
+                resend_after=excluded.resend_after, attempts=0, resend_count=excluded.resend_count,
+                created_at=excluded.created_at, firebase_uid=excluded.firebase_uid;
             """;
-        command.Parameters.AddWithValue("email", pending.Email.ToLowerInvariant());
-        command.Parameters.AddWithValue("username", pending.Username);
-        command.Parameters.AddWithValue("passwordSalt", pending.PasswordSalt);
-        command.Parameters.AddWithValue("passwordHash", pending.PasswordHash);
-        command.Parameters.AddWithValue("expires", DateText(pending.ExpiresAt));
-        command.Parameters.AddWithValue("resend", DateText(pending.ResendAfter));
-        command.Parameters.AddWithValue("resendCount", pending.ResendCount);
-        command.Parameters.AddWithValue("created", DateText(DateTime.UtcNow));
-        command.Parameters.AddWithValue("firebaseUid", pending.FirebaseUid);
+        command.Parameters.AddWithValue("$email", pending.Email);
+        command.Parameters.AddWithValue("$username", pending.Username);
+        command.Parameters.AddWithValue("$passwordSalt", pending.PasswordSalt);
+        command.Parameters.AddWithValue("$passwordHash", pending.PasswordHash);
+        command.Parameters.AddWithValue("$expires", DateText(pending.ExpiresAt));
+        command.Parameters.AddWithValue("$resend", DateText(pending.ResendAfter));
+        command.Parameters.AddWithValue("$resendCount", pending.ResendCount);
+        command.Parameters.AddWithValue("$created", DateText(DateTime.UtcNow));
+        command.Parameters.AddWithValue("$firebaseUid", pending.FirebaseUid);
         command.ExecuteNonQuery();
     }
 
@@ -248,8 +205,8 @@ internal sealed class Database
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM pending_registrations WHERE lower(email) = lower(@email)";
-        command.Parameters.AddWithValue("email", email);
+        command.CommandText = "DELETE FROM pending_registrations WHERE email = $email COLLATE NOCASE";
+        command.Parameters.AddWithValue("$email", email);
         command.ExecuteNonQuery();
     }
 
@@ -261,35 +218,37 @@ internal sealed class Database
         using (var insert = connection.CreateCommand())
         {
             insert.Transaction = transaction;
-            insert.CommandText = """
-                INSERT INTO users(username,email,password_salt,password_hash,created_at,firebase_uid,role)
-                VALUES(@username,@email,@salt,@hash,@created,@firebaseUid,@role)
-                RETURNING id;
-                """;
-            insert.Parameters.AddWithValue("username", pending.Username);
-            insert.Parameters.AddWithValue("email", pending.Email.ToLowerInvariant());
-            insert.Parameters.AddWithValue("salt", pending.PasswordSalt);
-            insert.Parameters.AddWithValue("hash", pending.PasswordHash);
-            insert.Parameters.AddWithValue("created", DateText(DateTime.UtcNow));
-            insert.Parameters.AddWithValue("firebaseUid", pending.FirebaseUid);
-            insert.Parameters.AddWithValue("role", _adminEmails.Contains(pending.Email) ? "admin" : "player");
-            userId = Convert.ToInt64(insert.ExecuteScalar(), CultureInfo.InvariantCulture);
+            insert.CommandText = "INSERT INTO users(username,email,password_salt,password_hash,created_at,firebase_uid,role) VALUES($username,$email,$salt,$hash,$created,$firebaseUid,$role)";
+            insert.Parameters.AddWithValue("$username", pending.Username);
+            insert.Parameters.AddWithValue("$email", pending.Email);
+            insert.Parameters.AddWithValue("$salt", pending.PasswordSalt);
+            insert.Parameters.AddWithValue("$hash", pending.PasswordHash);
+            insert.Parameters.AddWithValue("$created", DateText(DateTime.UtcNow));
+            insert.Parameters.AddWithValue("$firebaseUid", pending.FirebaseUid);
+            insert.Parameters.AddWithValue("$role", _adminEmails.Contains(pending.Email) ? "admin" : "player");
+            insert.ExecuteNonQuery();
+        }
+        using (var getId = connection.CreateCommand())
+        {
+            getId.Transaction = transaction;
+            getId.CommandText = "SELECT last_insert_rowid()";
+            userId = (long)getId.ExecuteScalar()!;
         }
         using (var session = connection.CreateCommand())
         {
             session.Transaction = transaction;
-            session.CommandText = "INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(@token,@user,@expires,@created)";
-            session.Parameters.AddWithValue("token", Security.TokenHash(rawToken));
-            session.Parameters.AddWithValue("user", userId);
-            session.Parameters.AddWithValue("expires", DateText(DateTime.UtcNow.AddDays(30)));
-            session.Parameters.AddWithValue("created", DateText(DateTime.UtcNow));
+            session.CommandText = "INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES($token,$user,$expires,$created)";
+            session.Parameters.AddWithValue("$token", Security.TokenHash(rawToken));
+            session.Parameters.AddWithValue("$user", userId);
+            session.Parameters.AddWithValue("$expires", DateText(DateTime.UtcNow.AddDays(30)));
+            session.Parameters.AddWithValue("$created", DateText(DateTime.UtcNow));
             session.ExecuteNonQuery();
         }
         using (var delete = connection.CreateCommand())
         {
             delete.Transaction = transaction;
-            delete.CommandText = "DELETE FROM pending_registrations WHERE lower(email) = lower(@email)";
-            delete.Parameters.AddWithValue("email", pending.Email);
+            delete.CommandText = "DELETE FROM pending_registrations WHERE email = $email COLLATE NOCASE";
+            delete.Parameters.AddWithValue("$email", pending.Email);
             delete.ExecuteNonQuery();
         }
         transaction.Commit();
@@ -300,8 +259,8 @@ internal sealed class Database
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id,username,email,password_salt,password_hash,firebase_uid FROM users WHERE lower(username) = lower(@id) OR lower(email) = lower(@id) LIMIT 1";
-        command.Parameters.AddWithValue("id", identifier);
+        command.CommandText = "SELECT id,username,email,password_salt,password_hash,firebase_uid FROM users WHERE username = $id COLLATE NOCASE OR email = $id COLLATE NOCASE LIMIT 1";
+        command.Parameters.AddWithValue("$id", identifier);
         using var reader = command.ExecuteReader();
         if (!reader.Read()) return null;
         return new LoginRecord(reader.GetInt64(0), reader.GetString(1), reader.GetString(2),
@@ -312,11 +271,11 @@ internal sealed class Database
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(@token,@user,@expires,@created)";
-        command.Parameters.AddWithValue("token", Security.TokenHash(rawToken));
-        command.Parameters.AddWithValue("user", userId);
-        command.Parameters.AddWithValue("expires", DateText(DateTime.UtcNow.AddDays(30)));
-        command.Parameters.AddWithValue("created", DateText(DateTime.UtcNow));
+        command.CommandText = "INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES($token,$user,$expires,$created)";
+        command.Parameters.AddWithValue("$token", Security.TokenHash(rawToken));
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$expires", DateText(DateTime.UtcNow.AddDays(30)));
+        command.Parameters.AddWithValue("$created", DateText(DateTime.UtcNow));
         command.ExecuteNonQuery();
     }
 
@@ -324,9 +283,9 @@ internal sealed class Database
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT user_id FROM sessions WHERE token_hash = @token AND expires_at > @now";
-        command.Parameters.AddWithValue("token", Security.TokenHash(rawToken));
-        command.Parameters.AddWithValue("now", DateText(DateTime.UtcNow));
+        command.CommandText = "SELECT user_id FROM sessions WHERE token_hash = $token AND expires_at > $now";
+        command.Parameters.AddWithValue("$token", Security.TokenHash(rawToken));
+        command.Parameters.AddWithValue("$now", DateText(DateTime.UtcNow));
         var value = command.ExecuteScalar();
         if (value is null || value is DBNull) return null;
         return GetPlayer(Convert.ToInt64(value, CultureInfo.InvariantCulture));
@@ -336,8 +295,8 @@ internal sealed class Database
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM sessions WHERE token_hash = @token";
-        command.Parameters.AddWithValue("token", Security.TokenHash(rawToken));
+        command.CommandText = "DELETE FROM sessions WHERE token_hash = $token";
+        command.Parameters.AddWithValue("$token", Security.TokenHash(rawToken));
         command.ExecuteNonQuery();
     }
 
@@ -345,8 +304,8 @@ internal sealed class Database
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id,username,email,best_score,farthest_phase,puzzles_solved,role FROM users WHERE id = @id";
-        command.Parameters.AddWithValue("id", userId);
+        command.CommandText = "SELECT id,username,email,best_score,farthest_phase,puzzles_solved,role FROM users WHERE id = $id";
+        command.Parameters.AddWithValue("$id", userId);
         using var reader = command.ExecuteReader();
         if (!reader.Read()) return null;
         var id = reader.GetInt64(0);
@@ -363,26 +322,26 @@ internal sealed class Database
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT id,username,best_score,farthest_phase,puzzles_solved,
-                   ROW_NUMBER() OVER (ORDER BY best_score DESC, lower(username) ASC) AS player_rank
+                   ROW_NUMBER() OVER (ORDER BY best_score DESC, username COLLATE NOCASE ASC) AS player_rank
             FROM users
-            ORDER BY best_score DESC, lower(username) ASC
-            LIMIT @limit;
+            ORDER BY best_score DESC, username COLLATE NOCASE ASC
+            LIMIT $limit;
             """;
-        command.Parameters.AddWithValue("limit", limit);
+        command.Parameters.AddWithValue("$limit", limit);
         using var reader = command.ExecuteReader();
         while (reader.Read())
-            rows.Add(new LeaderboardPlayerDto(reader.GetInt64(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4), Convert.ToInt32(reader.GetInt64(5), CultureInfo.InvariantCulture)));
+            rows.Add(new LeaderboardPlayerDto(reader.GetInt64(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5)));
         return rows;
     }
 
-    // Admin-only data access. Program.cs checks the caller's session and role before invoking these methods.
+    // These queries are called only after Program.cs validates the player's session and admin role.
     public IReadOnlyList<AdminUserDto> GetAdminUsers(int limit)
     {
         var rows = new List<AdminUserDto>();
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, username, email, role, best_score, farthest_phase, created_at FROM users ORDER BY created_at DESC LIMIT @limit";
-        command.Parameters.AddWithValue("limit", limit);
+        command.CommandText = "SELECT id, username, email, role, best_score, farthest_phase, created_at FROM users ORDER BY created_at DESC LIMIT $limit";
+        command.Parameters.AddWithValue("$limit", limit);
         using var reader = command.ExecuteReader();
         while (reader.Read())
             rows.Add(new AdminUserDto(reader.GetInt64(0), reader.GetString(1), reader.GetString(2),
@@ -398,9 +357,9 @@ internal sealed class Database
         command.CommandText = """
             SELECT runs.id, users.username, runs.score, runs.phase, runs.puzzles_solved, runs.created_at
             FROM runs INNER JOIN users ON users.id = runs.user_id
-            ORDER BY runs.created_at DESC LIMIT @limit;
+            ORDER BY runs.created_at DESC LIMIT $limit;
             """;
-        command.Parameters.AddWithValue("limit", limit);
+        command.Parameters.AddWithValue("$limit", limit);
         using var reader = command.ExecuteReader();
         while (reader.Read())
             rows.Add(new AdminRunDto(reader.GetInt64(0), reader.GetString(1), reader.GetInt32(2),
@@ -416,29 +375,29 @@ internal sealed class Database
         using (var select = connection.CreateCommand())
         {
             select.Transaction = transaction;
-            select.CommandText = "SELECT best_score FROM users WHERE id = @id";
-            select.Parameters.AddWithValue("id", userId);
+            select.CommandText = "SELECT best_score FROM users WHERE id = $id";
+            select.Parameters.AddWithValue("$id", userId);
             before = Convert.ToInt32(select.ExecuteScalar() ?? 0, CultureInfo.InvariantCulture);
         }
         using (var update = connection.CreateCommand())
         {
             update.Transaction = transaction;
-            update.CommandText = "UPDATE users SET best_score = GREATEST(best_score,@score), farthest_phase = GREATEST(farthest_phase,@phase), puzzles_solved = puzzles_solved + @solved WHERE id = @id";
-            update.Parameters.AddWithValue("score", score);
-            update.Parameters.AddWithValue("phase", phase);
-            update.Parameters.AddWithValue("solved", puzzlesSolved);
-            update.Parameters.AddWithValue("id", userId);
+            update.CommandText = "UPDATE users SET best_score = MAX(best_score,$score), farthest_phase = MAX(farthest_phase,$phase), puzzles_solved = puzzles_solved + $solved WHERE id = $id";
+            update.Parameters.AddWithValue("$score", score);
+            update.Parameters.AddWithValue("$phase", phase);
+            update.Parameters.AddWithValue("$solved", puzzlesSolved);
+            update.Parameters.AddWithValue("$id", userId);
             update.ExecuteNonQuery();
         }
         using (var run = connection.CreateCommand())
         {
             run.Transaction = transaction;
-            run.CommandText = "INSERT INTO runs(user_id,score,phase,puzzles_solved,created_at) VALUES(@id,@score,@phase,@solved,@created)";
-            run.Parameters.AddWithValue("id", userId);
-            run.Parameters.AddWithValue("score", score);
-            run.Parameters.AddWithValue("phase", phase);
-            run.Parameters.AddWithValue("solved", puzzlesSolved);
-            run.Parameters.AddWithValue("created", DateText(DateTime.UtcNow));
+            run.CommandText = "INSERT INTO runs(user_id,score,phase,puzzles_solved,created_at) VALUES($id,$score,$phase,$solved,$created)";
+            run.Parameters.AddWithValue("$id", userId);
+            run.Parameters.AddWithValue("$score", score);
+            run.Parameters.AddWithValue("$phase", phase);
+            run.Parameters.AddWithValue("$solved", puzzlesSolved);
+            run.Parameters.AddWithValue("$created", DateText(DateTime.UtcNow));
             run.ExecuteNonQuery();
         }
         transaction.Commit();
@@ -446,12 +405,12 @@ internal sealed class Database
         return new ScoreResult(before, player.BestScore, score > before, player.Rank, player);
     }
 
-    private static int GetRank(NpgsqlConnection connection, string username, int score)
+    private static int GetRank(SqliteConnection connection, string username, int score)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT COUNT(*) + 1 FROM users WHERE best_score > @score OR (best_score = @score AND lower(username) < lower(@username))";
-        command.Parameters.AddWithValue("score", score);
-        command.Parameters.AddWithValue("username", username);
+        command.CommandText = "SELECT COUNT(*) + 1 FROM users WHERE best_score > $score OR (best_score = $score AND username COLLATE NOCASE < $username COLLATE NOCASE)";
+        command.Parameters.AddWithValue("$score", score);
+        command.Parameters.AddWithValue("$username", username);
         return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
