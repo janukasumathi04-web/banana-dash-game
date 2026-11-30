@@ -32,6 +32,7 @@ def free_port() -> int:
 
 class FakeFirebaseHandler(BaseHTTPRequestHandler):
     server_version = "BananaDashFirebaseTest/1.0"
+    protocol_version = "HTTP/1.1"
 
     def log_message(self, _format: str, *args: object) -> None:
         return
@@ -41,8 +42,12 @@ class FakeFirebaseHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        # Close each test-double response explicitly so the API HttpClient never
+        # reuses a half-closed connection between separate Firebase operations.
+        self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
+        self.close_connection = True
 
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
