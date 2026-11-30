@@ -434,7 +434,7 @@ func _build_lobby() -> Control:
 	start.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	start.pressed.connect(func() -> void: go("play"))
 	hv.add_child(start)
-	hv.add_child(Ui.label("Jump with Space, Up arrow, click or tap.", 15, Color("C2D8CA"))
+	hv.add_child(Ui.label("Jump with Space, Up arrow, click or tap.", 15, Color("C2D8CA")))
 	top.add_child(hero[0])
 
 	var stats := _card(320, Color.WHITE, 28)
