@@ -8,8 +8,8 @@ This file lists the main external documentation and services used by the project
 - [Godot HTTPRequest class](https://docs.godotengine.org/en/stable/classes/class_httprequest.html) — HTTP calls from the game client.
 - [ASP.NET Core Minimal APIs](https://learn.microsoft.com/aspnet/core/fundamentals/minimal-apis) — HTTP API routes and request handling.
 - [Firebase Authentication REST API](https://firebase.google.com/docs/reference/rest/auth) — email/password authentication and email verification.
-- [Npgsql documentation](https://www.npgsql.org/doc/) — .NET PostgreSQL data access.
-- [PostgreSQL documentation](https://www.postgresql.org/docs/current/) — relational database and SQL reference.
+- [Microsoft.Data.Sqlite documentation](https://learn.microsoft.com/dotnet/standard/data/sqlite/) — local SQLite database access from .NET.
+- [SQLite documentation](https://www.sqlite.org/docs.html) — local relational database and SQL reference.
 
 ## External puzzle service
 
