@@ -2,14 +2,23 @@ using System.Net.Mail;
 using System.Text.RegularExpressions;
 using BananaDash.Api;
 
+// Minimal API endpoints provide the HTTP boundary between the Godot/GDScript client
+// and the C# services. Requests and responses use JSON over HTTP(S).
+// References: https://learn.microsoft.com/aspnet/core/fundamentals/minimal-apis
+// AI assistance: OpenAI ChatGPT helped review the CORS and authorization changes; code was adapted to this API.
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<Database>();
 builder.Services.AddHttpClient<FirebaseAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(20));
+
+var allowedOrigins = (builder.Configuration["ALLOWED_ORIGINS"] ?? "http://localhost:8060,http://127.0.0.1:8060")
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 builder.Services.AddCors(options => options.AddPolicy("GameClient", policy =>
-    policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
+    policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
 
 var app = builder.Build();
 app.UseCors("GameClient");
+// PostgreSQL is hosted separately from the free API container so player data survives restarts.
+// The database connection is validated and schema migrations are applied before accepting requests.
 app.Services.GetRequiredService<Database>().Initialize();
 
 app.MapGet("/health", (FirebaseAuthClient firebase) => Results.Ok(new
@@ -17,6 +26,7 @@ app.MapGet("/health", (FirebaseAuthClient firebase) => Results.Ok(new
     status = "ok",
     service = "Banana Zombie Dash API",
     firebaseConfigured = firebase.IsConfigured,
+    database = "PostgreSQL",
     emailVerification = "Firebase Authentication"
 }));
 app.MapPost("/api/auth/register", HandleRegister);
@@ -27,6 +37,8 @@ app.MapPost("/api/auth/logout", HandleLogout);
 app.MapGet("/api/me", HandleMe);
 app.MapGet("/api/leaderboard", HandleLeaderboard);
 app.MapPost("/api/scores", HandleScore);
+app.MapGet("/api/admin/users", HandleAdminUsers);
+app.MapGet("/api/admin/runs", HandleAdminRuns);
 
 app.Run();
 
@@ -290,6 +302,34 @@ static IResult HandleScore(ScoreRequest request, HttpContext context, Database d
     if (request.Score < 0 || request.Score > 10_000_000 || request.Phase is < 1 or > 3 || request.PuzzlesSolved is < 0 or > 10_000)
         return Results.BadRequest(new ApiMessage("The submitted run data is invalid."));
     return Results.Ok(db.SubmitScore(player.Id, request.Score, request.Phase, request.PuzzlesSolved));
+}
+
+// These routes perform authorization in the API layer. Hiding the Admin button in Godot
+// is only a UI convenience; the role check here is the actual security boundary.
+static IResult HandleAdminUsers(HttpContext context, HttpRequest request, Database db)
+{
+    var player = GetRequestPlayer(context, db);
+    if (player is null) return Results.Unauthorized();
+    if (!string.Equals(player.Role, "admin", StringComparison.OrdinalIgnoreCase))
+        return Results.Json(new ApiMessage("Administrator permission is required."), statusCode: StatusCodes.Status403Forbidden);
+    var limit = int.TryParse(request.Query["limit"], out var parsed) ? Math.Clamp(parsed, 1, 100) : 50;
+    return Results.Ok(new { users = db.GetAdminUsers(limit) });
+}
+
+static IResult HandleAdminRuns(HttpContext context, HttpRequest request, Database db)
+{
+    var player = GetRequestPlayer(context, db);
+    if (player is null) return Results.Unauthorized();
+    if (!string.Equals(player.Role, "admin", StringComparison.OrdinalIgnoreCase))
+        return Results.Json(new ApiMessage("Administrator permission is required."), statusCode: StatusCodes.Status403Forbidden);
+    var limit = int.TryParse(request.Query["limit"], out var parsed) ? Math.Clamp(parsed, 1, 100) : 50;
+    return Results.Ok(new { runs = db.GetRecentRuns(limit) });
+}
+
+static PlayerDto? GetRequestPlayer(HttpContext context, Database db)
+{
+    var token = ReadBearerToken(context);
+    return string.IsNullOrWhiteSpace(token) ? null : db.GetPlayerBySession(token);
 }
 
 static string? ReadBearerToken(HttpContext context)
