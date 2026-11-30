@@ -49,7 +49,13 @@ class FakeFirebaseHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Connection", "close")
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # A client may cancel a request while the test double is responding.
+            # The connection is already marked for closure, so there is nothing
+            # left to keep alive or retry on this handler thread.
+            pass
 
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
@@ -140,7 +146,10 @@ def api_request(base: str, path: str, method: str = "GET",
         with urllib.request.urlopen(request, timeout=8) as response:
             return response.status, json.loads(response.read() or b"{}")
     except urllib.error.HTTPError as error:
-        return error.code, json.loads(error.read() or b"{}")
+        try:
+            return error.code, json.loads(error.read() or b"{}")
+        finally:
+            error.close()
 
 
 def wait_for_api(process: subprocess.Popen, base: str, log_path: Path) -> None:
@@ -188,6 +197,9 @@ def start_api(firebase_base: str, db_path: Path,
     max_port_attempts = 5
     for attempt in range(1, max_port_attempts + 1):
         base = f"http://127.0.0.1:{free_port()}"
+        # Only inspect output from this launch when deciding whether to retry;
+        # an earlier port collision must not hide a later, unrelated startup error.
+        log_offset = log_path.stat().st_size if log_path.exists() else 0
         # Popen duplicates this handle for the child; close the parent's copy
         # immediately so restarts do not leak file handles.
         with log_path.open("a", encoding="utf-8") as log:
@@ -200,7 +212,7 @@ def start_api(firebase_base: str, db_path: Path,
             wait_for_api(process, base, log_path)
         except BaseException:
             stop_api(process)
-            log_text = log_path.read_text(errors="replace").lower()
+            log_text = log_path.read_text(errors="replace")[log_offset:].lower()
             address_collision = (
                 process.returncode is not None
                 and any(marker in log_text for marker in port_markers)
@@ -277,21 +289,20 @@ def main() -> int:
     # Bind the fake Firebase server to an OS-selected port before reserving the
     # API port, so the two local services cannot receive the same port.
     firebase = ThreadingHTTPServer(("127.0.0.1", 0), FakeFirebaseHandler)
-    firebase_port = int(firebase.server_address[1])
-    firebase_base = f"http://127.0.0.1:{firebase_port}/v1"
-    firebase.users = {}  # type: ignore[attr-defined]
-    firebase.tokens = {}  # type: ignore[attr-defined]
-    firebase.requests = []  # type: ignore[attr-defined]
-
-    firebase_thread = threading.Thread(
-        target=firebase.serve_forever,
-        kwargs={"poll_interval": 0.1},
-        daemon=True,
-    )
-    firebase_started = False
+    firebase_thread = None
     try:
+        firebase_port = int(firebase.server_address[1])
+        firebase_base = f"http://127.0.0.1:{firebase_port}/v1"
+        firebase.users = {}  # type: ignore[attr-defined]
+        firebase.tokens = {}  # type: ignore[attr-defined]
+        firebase.requests = []  # type: ignore[attr-defined]
+
+        firebase_thread = threading.Thread(
+            target=firebase.serve_forever,
+            kwargs={"poll_interval": 0.1},
+            daemon=True,
+        )
         firebase_thread.start()
-        firebase_started = True
         with tempfile.TemporaryDirectory(prefix="banana-dash-tests-") as temp:
             temp_path = Path(temp)
             db_path = temp_path / "banana_dash_test.db"
@@ -398,13 +409,13 @@ def main() -> int:
         # Cleanup is deliberately nested: even if stopping the API raises, the
         # fake Firebase listener is still shut down and its socket is closed.
         try:
-            if firebase_started:
+            if firebase_thread is not None and firebase_thread.is_alive():
                 firebase.shutdown()
         finally:
             try:
                 firebase.server_close()
             finally:
-                if firebase_started:
+                if firebase_thread is not None and firebase_thread.ident is not None:
                     firebase_thread.join(timeout=3)
                     if firebase_thread.is_alive():
                         raise RuntimeError("Fake Firebase server thread did not stop cleanly.")
