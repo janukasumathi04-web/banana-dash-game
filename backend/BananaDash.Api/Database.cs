@@ -3,9 +3,9 @@ using System.Globalization;
 
 namespace BananaDash.Api;
 
-// PostgreSQL data access for the hosted build. SQL uses parameters throughout.
+// PostgreSQL data access for local and remote runs. SQL uses parameters throughout.
 // References: https://www.npgsql.org/doc/ and https://www.postgresql.org/docs/current/
-// AI assistance: OpenAI ChatGPT helped review the SQLite-to-PostgreSQL hosting migration;
+// AI assistance: OpenAI ChatGPT helped review the SQLite-to-PostgreSQL migration;
 // this project-specific implementation was adapted to the existing registration/session/leaderboard model.
 internal sealed class Database
 {
@@ -24,13 +24,13 @@ internal sealed class Database
 
     private static string BuildConnectionString(IConfiguration configuration)
     {
-        // Supabase provides a PostgreSQL URI. Npgsql uses its own key/value connection-string format,
+        // PostgreSQL URIs are converted to Npgsql's key/value connection-string format,
         // so parse the URI into a typed builder rather than passing credentials around manually.
         var configured = configuration["DATABASE_URL"]
             ?? configuration.GetConnectionString("DefaultConnection");
         if (string.IsNullOrWhiteSpace(configured))
             throw new InvalidOperationException(
-                "DATABASE_URL is missing. Create a Supabase Postgres project and set its connection URI in the backend environment.");
+                "DATABASE_URL is missing. Set it to the PostgreSQL connection URI in the backend environment.");
 
         if (Uri.TryCreate(configured, UriKind.Absolute, out var uri) &&
             (uri.Scheme.Equals("postgres", StringComparison.OrdinalIgnoreCase) ||
