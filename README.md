@@ -1,74 +1,114 @@
 # Banana Zombie Dash
 
-Banana Zombie Dash is a 2D endless-runner game built with Godot. The player jumps over zombies, answers timed banana puzzles and tries to achieve a high score. The game includes player registration, Firebase email verification, saved sessions and a leaderboard.
+Banana Zombie Dash is a 2D endless-runner game made with Godot. Players jump over zombies, solve timed banana puzzles and try to earn a place on the leaderboard.
 
-## Features
+This repository contains the Godot game, its ASP.NET Core API and the supporting database/authentication code.
 
-- Endless-runner gameplay with three increasingly difficult phases.
-- Keyboard, mouse and touch-friendly jump controls.
-- Timed banana puzzles from the Banana API with an offline arithmetic fallback.
-- Firebase email/password authentication and email verification.
-- Server-managed player sessions and score submissions.
-- Persistent leaderboard stored in PostgreSQL.
-- Admin-only API endpoints for player and run summaries.
+## Main features
+
+- Endless-runner gameplay with three phases and increasing speed.
+- Jump controls for keyboard, mouse and touch.
+- Zombie collisions trigger a timed banana puzzle.
+- Puzzles are requested from the Banana API, with an offline arithmetic fallback.
+- Firebase email/password registration, email verification and login.
+- Server-managed sessions, logout and score submission.
+- Persistent player leaderboard.
+- Server-side role checks for the admin API.
 
 ## Technology
 
-- **Game client:** Godot 4.7.2 Standard, GDScript.
-- **Backend:** ASP.NET Core Minimal API on .NET 10.
-- **Authentication:** Firebase Authentication REST API.
-- **Hosted database:** PostgreSQL using Npgsql.
-- **Free hosting target:** Cloudflare Pages (game), Render (API), Supabase (database).
+| Area | Technology |
+| --- | --- |
+| Game | Godot 4.7.2 Standard, GDScript |
+| API | ASP.NET Core Minimal API, .NET 10 |
+| Authentication | Firebase Authentication |
+| Database | PostgreSQL, Npgsql |
+| External puzzle service | Banana API |
 
-## Run locally
+## Run the game locally
 
-Requirements: Godot 4.7.2, .NET 10 SDK, a PostgreSQL database and a Firebase project with Email/Password sign-in enabled.
+### Play the game
 
-1. Copy `backend/BananaDash.Api/.env.example` to `backend/BananaDash.Api/.env`.
-2. Set `FIREBASE_API_KEY` to the Firebase Web API key.
-3. Set `DATABASE_URL` to a PostgreSQL connection URI. Supabase's session-pooler URI is used for the hosted configuration.
-4. Start the API with `backend/BananaDash.Api/run_backend.bat` on Windows or `backend/BananaDash.Api/run_backend.sh` on macOS/Linux.
-5. Open `project.godot` in Godot and run the main scene.
+1. Install **Godot 4.7.2 Standard** (not the .NET/Mono editor).
+2. Clone or download this repository.
+3. Open the repository folder in Godot by selecting `project.godot`.
+4. Press **F6** to run the current scene or **F5** to run the project.
 
-The API defaults to `http://127.0.0.1:5080`. The game client loads an optional `config/api_config.cfg`; local development falls back to the local API URL. Keep `.env` private and never commit it.
+The game starts with the registration/login flow. To use accounts, saved sessions and the leaderboard, start the API as described below.
 
-## Free web hosting
+### Run the API and account features
 
-Follow the deployment steps in [docs/FREE_HOSTING_DEPLOYMENT.md](docs/FREE_HOSTING_DEPLOYMENT.md).
+The API runs locally. No Render, Cloudflare or Supabase account is required.
 
-- Render reads `render.yaml` and builds the API using `backend/BananaDash.Api/Dockerfile`.
-- Supabase PostgreSQL stores player accounts, pending registrations, sessions and runs. The API container does not store player data on its filesystem.
-- Cloudflare Pages runs `bash deploy/export_web.sh` and publishes the `web` directory. Set `GAME_API_BASE_URL` to the deployed API's public HTTPS URL.
-- After the first Pages deployment, set Render's `ALLOWED_ORIGINS` to the exact Pages origin.
+Requirements:
+- .NET 10 SDK.
+- PostgreSQL running on your computer.
+- A Firebase project with the **Email/Password** sign-in provider enabled.
 
-The hosted PostgreSQL database starts empty. Existing records in a local SQLite database are not migrated automatically. Export any records you need to keep before changing environments. Existing Firebase identities may need to register again to create their player rows in the hosted database.
+1. Create a local PostgreSQL database named `banana_dash` (for example: `createdb -U postgres banana_dash`).
+2. Copy `backend/BananaDash.Api/.env.example` to `backend/BananaDash.Api/.env`.
+3. Set `FIREBASE_API_KEY` to the Web API key from Firebase Console → Project settings → General.
+4. Set `DATABASE_URL` to your local PostgreSQL connection URI. Example:
 
-## Main API endpoints
+   ```text
+   postgresql://postgres:YOUR_PASSWORD@localhost:5432/banana_dash?sslmode=disable
+   ```
+
+   Replace `YOUR_PASSWORD`. URL-encode reserved characters in the password.
+5. Start the API:
+   - Windows: run `backend/BananaDash.Api/run_backend.bat`.
+   - macOS/Linux: run `backend/BananaDash.Api/run_backend.sh`.
+6. Keep the API terminal open, then run the game in Godot.
+
+The API listens on `http://127.0.0.1:5080`. The game client uses that address by default. Database tables are created automatically when the API starts; the PostgreSQL database itself must already exist.
+
+Keep `.env` private. It is ignored by Git and must never be committed.
+
+## Project structure
+
+| Path | Responsibility |
+| --- | --- |
+| `scripts/main.gd` | Main game flow, screens, registration/login, puzzles, leaderboard and game-over handling |
+| `scripts/game_view.gd` | Runner movement, jumping, phases, obstacles, collision detection and game rendering |
+| `scripts/backend.gd` | HTTP requests, API calls and saved client session token |
+| `scripts/banana_api.gd` | External banana-puzzle request and response handling |
+| `scripts/ui.gd`, `scripts/sprites.gd` | Reusable interface styling and game sprites |
+| `backend/BananaDash.Api/Program.cs` | API routes, Firebase account flow, sessions, scores and authorization |
+| `backend/BananaDash.Api/Database.cs` | PostgreSQL tables and data operations |
+| `backend/BananaDash.Api/FirebaseAuthClient.cs` | Firebase Authentication REST requests |
+
+## Important API endpoints
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| GET | `/health` | API and database health |
-| POST | `/api/auth/register` | Start registration and verification |
-| POST | `/api/auth/resend-verification` | Resend Firebase verification |
+| GET | `/health` | Check that the API is running |
+| POST | `/api/auth/register` | Start account registration |
 | POST | `/api/auth/verify-email` | Complete email verification |
-| POST | `/api/auth/login` | Log in and create a session |
-| POST | `/api/auth/logout` | End the session |
-| GET | `/api/me` | Get the signed-in player |
-| GET | `/api/leaderboard` | Get leaderboard entries |
-| POST | `/api/scores` | Save a completed run |
+| POST | `/api/auth/login` | Authenticate and create a game session |
+| POST | `/api/auth/logout` | End the current session |
+| GET | `/api/me` | Validate the current session |
+| GET | `/api/leaderboard` | Read player rankings |
+| POST | `/api/scores` | Store a completed run |
 | GET | `/api/admin/users` | Admin-only player summary |
 | GET | `/api/admin/runs` | Admin-only run summary |
 
-Protected client requests include a session token in the `Authorization: Bearer` header. Admin access is determined on the server through the `ADMIN_EMAILS` environment variable; hiding an admin button in the game is not the security boundary.
+Protected requests use a bearer session token. The API checks the token and the player's role; hiding an admin button in the game is not the security boundary.
 
-## Version control
+## Development workflow
 
-- `main` is the stable project branch.
+- `main` is the stable branch.
 - `develop` is the integration branch.
-- Create focused `feature/<name>` branches from `develop`.
-- Open pull requests, review and test changes, then merge into `develop`.
-- Merge a tested `develop` branch into `main` for a stable release.
+- Work on a focused `feature/<name>` branch.
+- Push changes and open a pull request into `develop`.
+- Test and review the changes before merging.
+- Promote a tested `develop` version to `main`.
 
-## Attribution
+GitHub Actions checks the .NET API build and launches the Godot project in headless mode on pull requests to `main` or `develop`.
 
-External references and AI-assisted development notes are listed in [CODE_REFERENCES.md](CODE_REFERENCES.md). Review the project and be ready to explain its code during your assessment.
+## Assessment walkthrough
+
+See [docs/ASSESSMENT_DEMO.md](docs/ASSESSMENT_DEMO.md) for a suggested 10-minute demonstration and the important files to show.
+
+## References
+
+See [CODE_REFERENCES.md](CODE_REFERENCES.md) for the main technical references and project attribution notes.
