@@ -45,3 +45,23 @@ jobs:
         run: Godot_v4.7.2-stable_linux.x86_64 --headless --path . --editor --import
       - name: Launch project smoke test
         run: Godot_v4.7.2-stable_linux.x86_64 --headless --path . --quit-after 5
+      - name: Run gameplay behavior checks
+        run: Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/gameplay_smoke.gd
+
+  api-integration:
+    name: Test registration, sessions, scores and leaderboard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Restore and build API
+        run: |
+          dotnet restore backend/BananaDash.Api/BananaDash.Api.csproj
+          dotnet build backend/BananaDash.Api/BananaDash.Api.csproj --configuration Release --no-restore
+      - name: Run isolated end-to-end API checks
+        run: python tests/api_integration_smoke.py
