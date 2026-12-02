@@ -6,14 +6,13 @@ Use this as a quick guide while recording the 10-minute code and gameplay demons
 
 | Time | Demonstration | Files and methods to show |
 | --- | --- | --- |
-| 0:00–1:30 | Start the game and demonstrate jumping, obstacles, scoring and the three phases. | `scripts/game_view.gd`: `start()`, `jump()`, `phase_for()`, `_step()` |
-| 1:30–2:45 | Show what happens when the player hits a zombie. Solve a puzzle, then show the wrong-answer or timeout result. | `scripts/game_view.gd`: collision check and `caught.emit()`; `scripts/main.gd`: `_on_caught()`, `_on_puzzle()`; `scripts/banana_api.gd`: `fetch()`, response handlers and `_finish()` |
-| 2:45–4:15 | Explain registration, Firebase email verification and login. | `scripts/main.gd`: `_submit_registration()`, `_verify_email()`, `_submit_login()`; `scripts/backend.gd`: registration, verification and login request methods; `backend/BananaDash.Api/Program.cs`: `HandleRegister()`, `HandleVerifyEmail()`, `HandleLogin()` |
-| 4:15–5:15 | Explain sessions and demonstrate that the game checks the saved login after reopening. | `scripts/backend.gd`: `save_session()`, `saved_token()`, `me()`, `clear_session()`; `Program.cs`: `HandleMe()`, `ReadBearerToken()`; `Database.cs`: `CreateSession()`, `GetPlayerBySession()`, `DeleteSession()` |
-| 5:15–6:45 | Complete a run, explain score submission, then open the leaderboard. | `scripts/backend.gd`: `submit_score()`, `leaderboard()`; `scripts/main.gd`: `_load_leaderboard()`; `Program.cs`: `HandleScore()`, `HandleLeaderboard()`; `Database.cs`: `SubmitScore()`, `GetLeaderboard()` |
-| 6:45–7:45 | Explain authorization and the admin-only routes. | `Program.cs`: `HandleAdminUsers()`, `HandleAdminRuns()`, `GetRequestPlayer()`; `Database.cs`: role assignment from the server-side `ADMIN_EMAILS` setting |
-| 7:45–9:00 | Explain how the game client, API, Firebase and database work together. | `scripts/backend.gd`, `Program.cs`, `FirebaseAuthClient.cs`, `Database.cs` |
-| 9:00–10:00 | Show your GitHub branches, commits, pull requests and the passing Actions checks. | GitHub `main`, `develop`, `feature/*` branches and the Actions tab |
+| 0:00–1:00 | Demonstrate the game: movement, jumping, obstacles, zombie collision, banana puzzle and scoring. | `scripts/game_view.gd`: `start()`, `jump()`, `phase_for()`, `_step()`; `scripts/main.gd`: `_on_caught()`; `scripts/banana_api.gd`: `fetch()` |
+| 1:00–2:30 | Explain version control and the development workflow. Show branches, commits, pull requests and the latest passing checks. | GitHub `main`, `develop`, feature branches, commit history, pull requests and Actions |
+| 2:30–4:15 | Explain event-driven programming: input handling, game updates, collision detection and signals. | `scripts/game_view.gd`: `_unhandled_input(event)`, `jump()`, `_process(delta)`, `_step()`, `caught.emit()`; `scripts/main.gd`: `game.caught.connect(...)`, `_on_caught()` |
+| 4:15–6:15 | Explain interoperability between Godot, the C# API, Firebase, SQLite and the external Banana API. | `scripts/backend.gd`, `scripts/banana_api.gd`, `backend/BananaDash.Api/Program.cs`, `Database.cs`, `FirebaseAuthClient.cs` |
+| 6:15–9:15 | Explain virtual identity: registration, email verification, login, sessions, logout and server-side admin authorization. | `FirebaseAuthClient.cs`; `Program.cs`: `HandleRegister()`, `HandleVerifyEmail()`, `HandleLogin()`, `HandleMe()`, `HandleAdminUsers()`, `HandleAdminRuns()`; `Database.cs`: session and role methods; `scripts/backend.gd` |
+| 9:15–9:50 | Explain automated API and gameplay tests, plus the real Firebase checks that must be done manually. | `tests/api_integration_smoke.py`, `tests/gameplay_smoke.gd`, `docs/TESTING.md`, GitHub Actions |
+| 9:50–10:00 | Summarise the project and conclude. | Return to the running game or repository |
 
 ## Important concepts to explain
 
@@ -31,7 +30,7 @@ After login, the API creates a random session token. The Godot client saves the 
 
 ### Authorization
 
-The API identifies the player from the session and checks the player's role before returning admin data. The admin interface alone does not grant permission; the server-side role check is what protects the admin endpoints.
+The API identifies the player from the session and checks the player's role before returning admin data. The backend includes protected admin endpoints, but the Godot interface does not currently have a separate visual admin dashboard. Server-side role checks protect the admin endpoints; a hidden or visible UI control is not the security boundary.
 
 ## Before recording
 
