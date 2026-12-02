@@ -1,8 +1,8 @@
 # Banana Zombie Dash — test record
 
-**Test date:** 30 November 2026  
-**Automated workflow:** [GitHub Actions run 46466808636](https://github.com/janukasumathi04-web/banana-dash-game/actions/runs/46466808636)  
-**Result:** All automated checks passed.
+**Test suite:** [Project checks on GitHub Actions](https://github.com/janukasumathi04-web/banana-dash-game/actions/workflows/dotnet-build.yml)  
+**Last confirmed baseline:** commit `654c91fb6064eacb1f3dfbbb2acf7dd384b2f568` — [main workflow passed](https://github.com/janukasumathi04-web/banana-dash-game/actions/runs/46482909532) and [develop sync passed](https://github.com/janukasumathi04-web/banana-dash-game/actions/runs/46482939997) on 30 November 2026.  
+**Result:** All three workflow jobs passed on both branches.
 
 ## Automated test results
 
@@ -11,6 +11,8 @@
 | API | Health endpoint reports the service is ready | PASS |
 | Registration | Invalid username/email details are rejected | PASS |
 | Registration | New player registration starts the email-verification flow | PASS |
+| Verification | Unverified pending account is blocked from logging in | PASS |
+| Verification | Verify endpoint keeps account pending until Firebase reports email verification | PASS |
 | Verification | Verified test account is converted into a player record and session | PASS |
 | Identity | New standard account receives the player role | PASS |
 | Session | Valid bearer token resolves the correct player | PASS |
@@ -34,7 +36,7 @@
 
 ## How the automated tests were run
 
-The API integration test starts the actual ASP.NET Core API and uses a temporary SQLite database. Firebase Authentication is replaced with a local test double that simulates account creation, password sign-in, email verification and account lookup. The test then sends HTTP requests to the actual API routes.
+The API integration test starts the actual ASP.NET Core API and uses a temporary SQLite database. Firebase Authentication is replaced with a local test double that simulates account creation, password sign-in, email-verification email delivery and account lookup. Sending the test email does not mark the account verified: the test first confirms that login is rejected and the verification endpoint remains pending, then explicitly simulates the user clicking the email link before completing verification. The test then sends HTTP requests to the actual API routes.
 
 The Godot gameplay test runs the project headlessly and checks the runner's phase thresholds, jumping, collision signal and correct-answer recovery.
 
