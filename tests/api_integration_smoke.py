@@ -124,8 +124,8 @@ class FakeFirebaseHandler(BaseHTTPRequestHandler):
             if user is None:
                 self.send_json(400, {"error": {"message": "INVALID_ID_TOKEN"}})
                 return
-            # Simulate the account owner clicking the verification link in their inbox.
-            user["emailVerified"] = True
+            # Sending the link must not mark the account verified. The test explicitly
+            # simulates the user clicking the link after checking the blocked state.
             self.send_json(200, {"email": email})
             return
 
@@ -258,7 +258,8 @@ def require(expected: int, actual: int, label: str, data: dict | None = None) ->
     return data or {}
 
 
-def register_and_verify(base: str, username: str, email: str, password: str) -> tuple[str, dict]:
+def register_and_verify(base: str, firebase: ThreadingHTTPServer,
+                        username: str, email: str, password: str) -> tuple[str, dict]:
     status, data = api_request(base, "/api/auth/register", "POST", {
         "username": username, "email": email, "password": password,
     })
@@ -266,6 +267,24 @@ def register_and_verify(base: str, username: str, email: str, password: str) -> 
     if "verification" not in str(data.get("message", "")).lower():
         raise AssertionError(f"Registration did not confirm verification email flow: {data}")
 
+    firebase_user = firebase.users.get(email)  # type: ignore[attr-defined]
+    if firebase_user is None or firebase_user.get("emailVerified") is not False:
+        raise AssertionError("A new Firebase test account must remain unverified after the email is sent.")
+
+    status, blocked_login = api_request(base, "/api/auth/login", "POST", {
+        "identifier": email, "password": password,
+    })
+    require(403, status, f"unverified account cannot log in ({username})", blocked_login)
+
+    status, pending = api_request(base, "/api/auth/verify-email", "POST", {
+        "email": email, "password": password,
+    })
+    require(202, status, f"verification remains pending before email confirmation ({username})", pending)
+    if pending.get("verified") is not False:
+        raise AssertionError(f"Unverified account should remain pending: {pending}")
+
+    # Simulate the user opening the real email and clicking Firebase's verification link.
+    firebase_user["emailVerified"] = True
     status, data = api_request(base, "/api/auth/verify-email", "POST", {
         "email": email, "password": password,
     })
@@ -320,7 +339,7 @@ def main() -> int:
 
                 try:
                     player_token, player = register_and_verify(
-                        api_base, "testplayer", "player@example.test", "TestPass123!"
+                        api_base, firebase, "testplayer", "player@example.test", "TestPass123!"
                     )
                 except Exception as error:
                     raise RuntimeError(f"{error}; fake Firebase request trace={firebase.requests}") from error
@@ -364,7 +383,7 @@ def main() -> int:
 
                 try:
                     admin_token, admin = register_and_verify(
-                        api_base, "testadmin", "admin@example.test", "AdminPass123!"
+                        api_base, firebase, "testadmin", "admin@example.test", "AdminPass123!"
                     )
                 except Exception as error:
                     raise RuntimeError(f"{error}; fake Firebase request trace={firebase.requests}") from error
